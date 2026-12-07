@@ -1296,3 +1296,52 @@ class WikiBuildMaintenanceOutput(SuccessOrErrorOutput):
             "disposition", "mutation", "authority",
         }
     )
+
+
+class WikiWriteOutput(SuccessOrErrorOutput):
+    kind: Literal["write"] | None = None
+    page: str | None = None
+    action: Literal["update", "create", "confirm"] | None = None
+    writer: str | None = None
+    rule: str | None = None
+    log_line: str | None = None
+    lint_before: int | None = None
+    lint_after: int | None = None
+    rendered: bool | None = None
+    success_fields = frozenset({"kind", "page", "action", "writer", "rule", "log_line", "lint_before", "lint_after", "rendered"})
+
+
+class WikiWriteScopeOutput(SuccessOrErrorOutput):
+    kind: Literal["write_scope"] | None = None
+    writes_enabled: bool | None = None
+    writer: str | None = None
+    project: dict[str, JsonValue] | None = None
+    project_page: str | None = None
+    project_page_sections: list[str] | None = None
+    may_edit: list[str] | None = None
+    shared_dirs: list[str] | None = None
+    may_create: list[str] | None = None
+    page_types: dict[str, str] | None = None
+    unplaced_types: dict[str, str] | None = None
+    success_fields = frozenset({"kind", "writes_enabled", "writer", "project", "project_page", "project_page_sections",
+                                "may_edit", "shared_dirs", "may_create", "page_types", "unplaced_types"})
+
+
+class WikiLedgerOutput(SuccessOrErrorOutput):
+    kind: Literal["write_ledger"] | None = None
+    status: str | None = None
+    events: int | None = None
+    edges: list[dict[str, str]] | None = None
+    problem: str | None = None
+    line: int | None = None
+    success_fields = frozenset({"kind", "status", "events", "edges", "problem", "line"})
+
+
+class WikiWriteAccessOutput(SuccessOrErrorOutput):
+    kind: Literal["write_access"] | None = None
+    outcome: str | None = None
+    writer: str | None = None
+    target: str | None = None
+    edge: dict[str, str] | None = None
+    next_step: str | None = None
+    success_fields = frozenset({"kind", "outcome", "writer", "target", "edge", "next_step"})

@@ -35,6 +35,13 @@ REGISTRY_NAVIGATION_TOOLS = {
     "wiki_graph_health",
 }
 TOOL_OUTPUT_MODELS = {
+    "wiki_write_scope": "WikiWriteScopeOutput",
+    "wiki_edit_page": "WikiWriteOutput",
+    "wiki_append_section": "WikiWriteOutput",
+    "wiki_create_page": "WikiWriteOutput",
+    "wiki_confirm_page": "WikiWriteOutput",
+    "wiki_ledger": "WikiLedgerOutput",
+    "wiki_request_write_access": "WikiWriteAccessOutput",
     "wiki_list": "WikiListOutput",
     "wiki_register": "WikiRegisterOutput",
     "wiki_unregister": "WikiUnregisterOutput",

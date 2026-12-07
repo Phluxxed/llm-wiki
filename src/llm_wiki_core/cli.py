@@ -59,6 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
         dest="workspace_remotes",
     )
 
+    ledger = commands.add_parser("ledger", help="Inspect or administer wiki write grants")
+    operations = ledger.add_subparsers(dest="ledger_command", required=True)
+    for name in ("list", "verify", "grant", "revoke"):
+        op = operations.add_parser(name)
+        op.add_argument("--wiki", required=True)
+        if name in ("grant", "revoke"):
+            op.add_argument("--target", required=True)
+            op.add_argument("--writer", required=True)
+            op.add_argument("--reason", required=name == "grant", default="")
+
     stamp = commands.add_parser("stamp", help="Stamp pages edited by hand")
     stamp.add_argument("--wiki", required=True)
     stamp.add_argument("--by", required=True)
@@ -177,6 +187,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             payload = compile_context(Path(args.wiki), request).to_dict()
             _print(payload)
             return 0
+        if args.command == "ledger":
+            from .ledger import cli
+            return cli(args)
         if args.command == "stamp":
             from .stamp import stamp
             _print(stamp(args.wiki, args.by))

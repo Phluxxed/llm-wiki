@@ -145,6 +145,9 @@ def inspect_config_values(raw: Mapping[str, Any]) -> ConfigInspection:
         )
 
     try:
+        writes = _section(raw, "writes")
+        if type(writes.get("enabled", False)) is not bool:
+            raise _InvalidConfig("writes.enabled must be boolean", key="writes.enabled")
         config = WikiConfig(
             schema_version=schema_version,
             runtime_contract=runtime_contract,

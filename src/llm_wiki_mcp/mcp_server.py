@@ -8,6 +8,15 @@ from typing import Annotated, Any, Callable, Literal
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, TextContent
 
+from pathlib import Path
+from llm_wiki_core.contracts import ContractError
+from llm_wiki_core.writes import WriteScope, workspace, write
+from llm_wiki_mcp.registry import get_wiki
+from mcp.server.mcpserver.resolve import Resolve
+from mcp.server.elicitation import ElicitationResult
+from llm_wiki_core import ledger
+from .access import EmptyForm, finish, permission, refresh_expired
+from .output_models import WikiWriteAccessOutput, WikiWriteOutput, WikiWriteScopeOutput, WikiLedgerOutput
 from llm_wiki_mcp.errors import WikiMcpError
 from llm_wiki_mcp.input_models import (
     MaintenanceClaimInput,
@@ -123,7 +132,7 @@ def create_server() -> MCPServer:
         instructions=(
             "Local stdio MCP server for registered llm-wiki folders. "
             "Tools expose registry, navigation, graph health, page, source, "
-            "context-pack, and compiled-context data without mutating wiki content. "
+            "context-pack, compiled context and opt-in transactional writes. "
             "Successful text content is only a marker; structuredContent is the "
             "authoritative result payload."
         ),
@@ -420,13 +429,56 @@ def create_server() -> MCPServer:
         """Return graph health, hubs, orphans, components, and source gaps."""
         return _handle_wiki_error(lambda: graph_health(alias))
 
+    def root(alias):
+        return Path(get_wiki(alias)["path"]).resolve()
+
+    @mcp.tool()
+    def wiki_write_scope(alias: str) -> Annotated[CallToolResult, WikiWriteScopeOutput]:
+        """Inspect write scope. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: WriteScope(root(alias), workspace()).describe())
+
+    @mcp.tool()
+    def wiki_edit_page(alias: str, page: str, old_text: str, new_text: str, log_note: str, model: str) -> Annotated[CallToolResult, WikiWriteOutput]:
+        """Replace a unique match on an authorised page. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: write(root(alias), "edit", page=page, old_text=old_text, new_text=new_text, log_note=log_note, model=model))
+
+    @mcp.tool()
+    def wiki_append_section(alias: str, page: str, section: str, text: str, log_note: str, model: str) -> Annotated[CallToolResult, WikiWriteOutput]:
+        """Append to a named section. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: write(root(alias), "append", page=page, section=section, text=text, log_note=log_note, model=model))
+
+    @mcp.tool()
+    def wiki_create_page(alias: str, type: str, title: str, description: str, body: str, log_note: str, model: str,
+                         tags: list[str] | None = None, fields: dict[str, Any] | None = None,
+                         sources: list[dict[str, Any]] | None = None) -> Annotated[CallToolResult, WikiWriteOutput]:
+        """Create a page from its type template. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: write(root(alias), "create", type=type, title=title, description=description, body=body,
+                                                log_note=log_note, model=model, tags=tags, fields=fields, sources=sources))
+
+    @mcp.tool()
+    def wiki_confirm_page(alias: str, page: str, log_note: str, model: str) -> Annotated[CallToolResult, WikiWriteOutput]:
+        """Confirm a page against live evidence. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: write(root(alias), "confirm", page=page, log_note=log_note, model=model))
+
+    @mcp.tool()
+    def wiki_ledger(alias: str) -> Annotated[CallToolResult, WikiLedgerOutput]:
+        """Inspect write grants and verify the chain. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: ledger.read(root(alias)))
+
+    @mcp.tool()
+    def wiki_request_write_access(alias: str, target: str, reason: str,
+            decision: Annotated[ElicitationResult[EmptyForm], Resolve(permission)]) -> Annotated[CallToolResult, WikiWriteAccessOutput]:
+        """Request a user-only grant for this workspace. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: finish(root(alias), target, reason, decision))
+
+    mcp.middleware.insert(0, refresh_expired)
     return mcp
 
 
 def _handle_wiki_error(operation: Callable[[], dict[str, Any]]) -> CallToolResult:
     try:
         return _success(operation())
-    except WikiMcpError as exc:
+    except (WikiMcpError, ContractError) as exc:
         return CallToolResult(
             content=[TextContent(type="text", text=f"{exc.code}: {exc.message}")],
             structured_content={"error": exc.to_dict()},

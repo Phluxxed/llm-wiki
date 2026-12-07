@@ -15,6 +15,10 @@ def inspect_runtime(wiki_root: str | Path) -> dict[str, Any]:
     config = inspect_wiki_config(root)
     scripts = inspect_scripts(root)
     blockers = [path for path, result in scripts.items() if result["status"] == "modified_unknown"]
+    from .ledger import read
+    ledger = read(root)
+    if ledger["status"] == "broken":
+        blockers.append(f"write ledger failed verification at line {ledger['line']}: {ledger['problem']}; every ledger-based write is refused until it is repaired")
     adapter_runtime = _adapter_runtime(root, scripts)
 
     if config.error is not None and config.status != "migration_required":
