@@ -69,6 +69,15 @@ class GraphProviderTest(unittest.TestCase):
         self.assertTrue(bridge["atomic"])
         self.assertTrue(response["stop"]["sufficient"])
 
+    def test_default_relationship_leaves_bridge_uncovered(self):
+        (self.root / ".llm-wiki.toml").unlink()
+        response = compile_context(self.root, CompileRequest.from_mapping({
+            "alias": "test", "question": "How does Brain connect to llm-wiki?"
+        })).to_dict()
+        self.assertIn("bridge", response["coverage"]["uncovered_roles"])
+        self.assertFalse(response["stop"]["sufficient"])
+        self.assertFalse(any(row["provider"] == "graph" for row in response["evidence"]))
+
     def test_native_lookup_sections_relationships_and_sources_need_no_process(self):
         write_md(
             self.root / "projects" / "brain.md",
@@ -78,11 +87,6 @@ class GraphProviderTest(unittest.TestCase):
         (self.root / "sources").mkdir()
         (self.root / "sources" / "brain.md").write_text(
             "Brain uses the shared runtime according to the original design.", encoding="utf-8",
-        )
-        # Use default providers, an empty executable search path, and a guard
-        # against subprocess creation: local retrieval must be self-contained.
-        (self.root / ".llm-wiki.toml").write_text(
-            'schema_version = "1"\nruntime_contract = "3"\n', encoding="utf-8",
         )
         with patch.dict("os.environ", {"PATH": ""}), patch(
             "subprocess.Popen", side_effect=AssertionError("retrieval started a subprocess"),

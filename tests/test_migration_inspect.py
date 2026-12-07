@@ -42,7 +42,7 @@ class MigrationInspectTest(unittest.TestCase):
         self.assertEqual(inspected["blockers"], [])
         self.assertEqual(
             [operation["path"] for operation in inspected["operations"]],
-            [".llm-wiki.toml", "scripts/query.py", "scripts/wiki_graph.py"],
+            [".llm-wiki.toml", "scripts/eval.py", "scripts/lint.py", "scripts/query.py", "scripts/render.py", "scripts/wiki_graph.py"],
         )
 
     def test_known_agents_exclusion_translates_to_config(self):
@@ -105,14 +105,16 @@ class MigrationInspectTest(unittest.TestCase):
                 content = content.replace('[compiler]\n', '[compiler]\ngraph_backend = "loci" # retired choice\n')
                 content = content.replace('"source"]', '"source", "loci"]')
                 content += '\n[extension]\nowner = "local"\n'
+            if operation.path in {"scripts/lint.py", "scripts/render.py", "scripts/eval.py"}:
+                continue  # Runtime 2 had no maintenance adapters.
             path.write_text(content, encoding="utf-8")
 
         plan = inspect_migration(self.root).to_dict()
 
         self.assertEqual(plan["blockers"], [])
-        self.assertEqual(len(plan["operations"]), 3)
+        self.assertEqual(len(plan["operations"]), 6)
         upgraded = next(item["content"] for item in plan["operations"] if item["path"] == ".llm-wiki.toml")
-        self.assertIn('providers = ["seed", "frontmatter", "text", "graph", "source" ]', upgraded)
+        self.assertIn('providers = ["seed", "frontmatter", "text", "source" ]', upgraded)
         self.assertNotIn('graph_backend =', upgraded)
         self.assertIn('# retired choice', upgraded)
         self.assertIn('[extension]\nowner = "local"', upgraded)

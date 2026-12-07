@@ -7,8 +7,11 @@ from pathlib import Path
 from .config import CURRENT_RUNTIME_CONTRACT
 
 
-SCRIPT_PATHS = ("scripts/query.py", "scripts/wiki_graph.py")
+SCRIPT_PATHS = ('scripts/query.py', 'scripts/wiki_graph.py', 'scripts/lint.py', 'scripts/render.py', 'scripts/eval.py')
 KNOWN_LEGACY_HASHES = {
+    "scripts/eval.py": {"50c38c75ca02b2f0ba14af19b1e8ce812df270df37781107f4a073dd70e19460"},
+    "scripts/render.py": {"d38530bf4c2b07b370c2bc5f64ef7e1c1a07e52a01be8592ce47504fa3dc7faf"},
+    "scripts/lint.py": {"ba43604084e82cb3c1ecc199a79852dcbbf2d5efde78f98f4bd1893b3cd7f292"},
     "scripts/query.py": {
         "43238f69829528f4023fd7aa09e145a6dfc397cbc3da53ac77329cd85870bb68",
     },
@@ -39,6 +42,9 @@ KNOWN_PREVIOUS_ADAPTER_HASHES = {
 }
 
 KNOWN_ADAPTER_HASHES = {
+    "scripts/eval.py": {"ebb04f799fb0dcdb2bf8bba963c22df23ee38b95e1fc5972456d907607cb486b"},
+    "scripts/render.py": {"5376a956d84a7404db4be0e21c9bd0ba38d0d8f7895760ac900e4127893550c0"},
+    "scripts/lint.py": {"37c6bf45b588c02f5f3ef219420755c768415ec3fa1a9c6600bfaa7b1b42b35d"},
     "scripts/query.py": {
         "99aa2ae7b0936034284d1ab1ac8addd39c8960d92792672cebdf8097afd70b24",
     },

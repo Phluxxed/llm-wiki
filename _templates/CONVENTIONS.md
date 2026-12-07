@@ -118,7 +118,7 @@ When adding a new source:
 2. Decide which primary type the derived page belongs to and use that template
 3. Add `sources: [{resource: /sources/filename.md}]` in the wiki page frontmatter
 
-Native `sources` lists every supporting resource; use `/sources/...` for wiki-root-relative local inputs. Preserve legacy `source` and `evidence` fields for compatibility. If legacy `source:` is only an identity/URL manifest, also set `source_mode: manifest`. Manifest and binary sources require judge-readable evidence: persist extracted text or a claim-complete evidence pack in `sources/` and set `evidence:` to one path or a YAML list of paths. Evidence packs must identify the inspected revision/sections and contain enough source material to support every factual claim in the derived page; URLs or an agent-authored summary alone are not evidence. Keep each page's combined grounding material within the evaluator's 48,000-character budget; curate larger extractions into bounded, claim-complete packs because eval fails oversized bundles instead of silently truncating them.
+List supporting resources in `sources`. Use `/sources/...` for wiki-relative paths.
 
 ```yaml
 sources:
@@ -227,8 +227,8 @@ establish conformance. Export preserves the working inputs and temporal history.
 | `scripts/query.py` | `.venv/bin/python3 scripts/query.py --agent-overview --json` | Agent graph overview — hubs, orphans, unresolved risks/questions, and recent log context |
 | `scripts/query.py` | `.venv/bin/python3 scripts/query.py --context-pack <page> --json` | Deterministic agent context pack with inclusion reasons |
 | `scripts/render.py` | `.venv/bin/python3 scripts/render.py` | Generates `wiki.html` — single-file reader with Home / Page / Search / Graph / Risks / Recent changes / Open questions / Entities views |
-| `scripts/eval.py` | `.venv/bin/python3 scripts/eval.py --judge none` | Deterministic structural eval plus optional judging brief. Live judge runs require an explicit hard call cap; usage is recorded in `.eval/` |
+| `scripts/eval.py` | `.venv/bin/python3 scripts/eval.py --gate` | Score structural validity and save the result to `.eval/` |
 
-Requires a project-local `.venv/` with the canonical package installed from the current skill bundle or release checkout: `uv venv && uv pip install /path/to/llm-wiki`. Do not hard-code a user-specific checkout path into the wiki. The eval's **claude** judge also needs `claude-agent-sdk` (skip if you use `--judge codex` or `--judge none`).
+Install the shared runtime with `uv venv && uv pip install -e /path/to/llm-wiki`.
 
-Routine wiki updates run lint, render, and diff review; they do not invoke a live judge. For a genuinely high-risk candidate, preview first with `.venv/bin/python3 scripts/eval.py --plan-judge-calls --changed-since HEAD` (zero model calls). Use `--metric <name> --max-judge-calls <small-N>` only for a bounded iteration question. Run one complete final gate with `.venv/bin/python3 scripts/eval.py --judge <owner> --gate --changed-since HEAD --max-judge-calls <N>`, choosing `N` from the preview plus only deliberate retry headroom. Never run an unscoped audit or repeat the full gate automatically.
+Run lint and render after updating wiki content.

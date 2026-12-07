@@ -27,7 +27,7 @@ class ScaffoldContractTest(unittest.TestCase):
         config = (REPO_ROOT / "_templates" / "llm-wiki.toml").read_text(encoding="utf-8")
 
         self.assertIn(
-            'providers = ["seed", "frontmatter", "text", "graph", "source"]',
+            'providers = ["seed", "frontmatter", "text", "source"]',
             config,
         )
         self.assertNotIn('graph_backend', config)
@@ -49,12 +49,10 @@ class ScaffoldContractTest(unittest.TestCase):
             shutil.copyfile(REPO_ROOT / "_templates" / "llm-wiki.toml", root / ".llm-wiki.toml")
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ("query.py", "wiki_graph.py"):
+            for name in ("query.py", "wiki_graph.py", "lint.py", "render.py", "eval.py"):
                 source = REPO_ROOT / "_templates" / "adapters" / name
                 shutil.copyfile(source, scripts / name)
                 self.assertLess(len(source.read_text(encoding="utf-8").splitlines()), 30)
-            for name in ("lint.py", "render.py"):
-                shutil.copyfile(REPO_ROOT / "scripts" / name, scripts / name)
             write_md(root / "notes" / "a.md", base_fm(title="A"), "A body.")
 
             config = inspect_wiki_config(root)

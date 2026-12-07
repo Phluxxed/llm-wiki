@@ -96,21 +96,23 @@ def extract_template_sections(text: str) -> set[str]:
     return set(re.findall(r'^##\s+(.+)', text, re.MULTILINE))
 
 
-def primary_sections_for_type(page_type: str) -> set[str]:
+def primary_sections_for_type(page_type: str, root: Path | None = None) -> set[str]:
+    root = WIKI_ROOT if root is None else root
     if not page_type:
         return PRIMARY_MANDATORY_SECTIONS
 
-    template = WIKI_ROOT / "_templates" / f"{page_type}.md"
+    template = root / "_templates" / f"{page_type}.md"
     if not template.exists():
         return PRIMARY_MANDATORY_SECTIONS
 
     return extract_template_sections(template.read_text(encoding="utf-8"))
 
 
-def collect_pages() -> list[dict]:
+def collect_pages(root: Path | None = None) -> list[dict]:
+    root = WIKI_ROOT if root is None else root
     pages = []
-    for md in sorted(WIKI_ROOT.rglob("*.md")):
-        rel = md.relative_to(WIKI_ROOT)
+    for md in sorted(root.rglob("*.md")):
+        rel = md.relative_to(root)
         if rel.parts[0] in EXCLUDE_DIRS:
             continue
         if md.name in EXCLUDE_FILES:
@@ -403,8 +405,9 @@ def check_project_metadata(pages: list[dict]) -> list[dict]:
     return issues
 
 
-def collect_source_files() -> set[str]:
-    sources_dir = WIKI_ROOT / "sources"
+def collect_source_files(root: Path | None = None) -> set[str]:
+    root = WIKI_ROOT if root is None else root
+    sources_dir = root / "sources"
     if not sources_dir.exists():
         return set()
     return {f.name for f in sources_dir.iterdir() if f.is_file() and not f.name.startswith(".")}
@@ -418,16 +421,17 @@ def reference_list(value) -> list[str]:
     return [str(value).strip()]
 
 
-def collect_all_md_paths() -> set[str]:
+def collect_all_md_paths(root: Path | None = None) -> set[str]:
     """Wiki-root-relative paths of every .md file in the wiki tree.
 
     Used as the universe of valid link targets for the broken-body-link check —
     includes pages, source files, templates, and top-level structural files,
     so a link to any of them is considered resolvable.
     """
+    root = WIKI_ROOT if root is None else root
     paths = set()
-    for md in WIKI_ROOT.rglob("*.md"):
-        rel = md.relative_to(WIKI_ROOT)
+    for md in root.rglob("*.md"):
+        rel = md.relative_to(root)
         if rel.parts and rel.parts[0] in LINK_TARGET_EXCLUDE_DIRS:
             continue
         paths.add(str(rel).replace("\\", "/"))
@@ -460,8 +464,9 @@ def resolve_link(raw: str, src_file: str, targets: set) -> str | None:
     return resolved if resolved in targets else None
 
 
-def parse_index_entries() -> set[str]:
-    index = WIKI_ROOT / "index.md"
+def parse_index_entries(root: Path | None = None) -> set[str]:
+    root = WIKI_ROOT if root is None else root
+    index = root / "index.md"
     if not index.exists():
         return set()
     text = index.read_text(encoding="utf-8")
@@ -469,16 +474,17 @@ def parse_index_entries() -> set[str]:
     return set(re.findall(r'\]\(\./([^)]+\.md)\)', text))
 
 
-def collect_unparseable_md() -> list[str]:
+def collect_unparseable_md(root: Path | None = None) -> list[str]:
     """Non-reserved .md files (concept docs) that lack a parseable frontmatter block.
 
     OKF §9.1 requires every non-reserved .md to have parseable YAML frontmatter.
     collect_pages() silently skips frontmatter-less files, so they would never be
     flagged otherwise — this scan catches them.
     """
+    root = WIKI_ROOT if root is None else root
     bad = []
-    for md in sorted(WIKI_ROOT.rglob("*.md")):
-        rel = md.relative_to(WIKI_ROOT)
+    for md in sorted(root.rglob("*.md")):
+        rel = md.relative_to(root)
         if rel.parts[0] in EXCLUDE_DIRS:
             continue
         if md.name in EXCLUDE_FILES:
@@ -488,7 +494,7 @@ def collect_unparseable_md() -> list[str]:
     return bad
 
 
-def check_okf_conformance() -> list[dict]:
+def check_okf_conformance(root: Path | None = None) -> list[dict]:
     """Working-wiki profile checks outside the collect_pages() set.
 
     This intentionally excludes immutable evidence and operating files. Use
@@ -499,14 +505,15 @@ def check_okf_conformance() -> list[dict]:
     the page is parseable and reaches run_checks).
     §11  — the root index.md should declare okf_version.
     """
+    root = WIKI_ROOT if root is None else root
     issues = []
-    for f in collect_unparseable_md():
+    for f in collect_unparseable_md(root):
         issues.append({
             "file": f,
             "check": "okf_no_frontmatter",
             "detail": "no parseable YAML frontmatter (OKF §9.1 — concept docs need frontmatter with a non-empty `type`)",
         })
-    index = WIKI_ROOT / "index.md"
+    index = root / "index.md"
     if index.exists():
         if not parse_frontmatter(index.read_text(encoding="utf-8")).get("okf_version"):
             issues.append({
@@ -537,7 +544,8 @@ def parse_risk_open_rows(text: str) -> list[str]:
 
 # ── checks ────────────────────────────────────────────────────────────────────
 
-def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str], all_md_paths: set[str]) -> list[dict]:
+def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str], all_md_paths: set[str], root: Path | None = None) -> list[dict]:
+    root = WIKI_ROOT if root is None else root
     issues = check_project_metadata(pages)
     wiki_files = {p["file"] for p in pages}
 
@@ -571,14 +579,14 @@ def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str
         if not isinstance(fm.get("type"), str) or not fm["type"].strip():
             issues.append({"file": f, "check": "okf_metadata", "detail": "type must be a nonempty string"})
         metadata = dict(fm)
-        index = WIKI_ROOT / "index.md"
+        index = root / "index.md"
         version = parse_frontmatter(index.read_text(encoding="utf-8")).get("okf_version") if index.exists() else None
         if str(version) != "0.2":
             metadata.pop("status", None)  # Legacy workflow vocabulary.
         for detail in validate_metadata(metadata):
             issues.append({"file": f, "check": "okf_metadata", "detail": detail})
         for ref in local_source_refs(fm):
-            if ref.startswith("sources/") and not (WIKI_ROOT / ref).is_file():
+            if ref.startswith("sources/") and not (root / ref).is_file():
                 issues.append({"file": f, "check": "source_missing", "detail": f"provenance resource '{ref}' not found"})
 
         # source field resolves
@@ -630,7 +638,7 @@ def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str
                 if not any(section.lower() in s.lower() for s in sections):
                     issues.append({"file": f, "check": "missing_section", "detail": f"entity page missing section: {section}"})
         elif not is_meta:
-            required_sections = primary_sections_for_type(str(page_type))
+            required_sections = primary_sections_for_type(str(page_type), root)
             label = page_type or "primary"
             for section in required_sections:
                 if not any(section.lower() in s.lower() for s in sections):
@@ -689,7 +697,7 @@ def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str
     for entry in sorted(index_entries):
         # Normalise to forward-slash relative path for comparison
         entry_norm = entry.replace("\\", "/")
-        if entry_norm not in wiki_files and not (WIKI_ROOT / entry_norm).exists():
+        if entry_norm not in wiki_files and not (root / entry_norm).exists():
             issues.append({"file": "index.md", "check": "index_dead_link", "detail": f"entry '{entry_norm}' does not exist"})
 
     return issues
@@ -745,23 +753,21 @@ def print_report(issues: list[dict]) -> None:
     open_risks = sum(1 for i in issues if i["check"] == "open_risk")
     structural = total - open_risks
     print(f"\n---\n{total} issue(s): {structural} structural, {open_risks} open risk row(s)")
-    print("\n⚠️  Contradiction scan and source drift require LLM. Run `.venv/bin/python3 scripts/eval.py --gate` only for risk-triggered audits, not routine lint/render maintenance.")
 
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-def main():
+def inspect(root):
+    pages = collect_pages(root)
+    issues = run_checks(pages, collect_source_files(root), parse_index_entries(root), collect_all_md_paths(root), root)
+    return pages, issues + check_okf_conformance(root)
+
+
+def main(argv=None, wiki_root=None):
     parser = argparse.ArgumentParser(description="Structural lint for wiki pages")
     parser.add_argument("--json", action="store_true", help="Output issues as JSON array")
-    args = parser.parse_args()
-
-    pages = collect_pages()
-    source_files = collect_source_files()
-    index_entries = parse_index_entries()
-    all_md_paths = collect_all_md_paths()
-    issues = run_checks(pages, source_files, index_entries, all_md_paths)
-    issues += check_okf_conformance()
-
+    args = parser.parse_args(argv)
+    _, issues = inspect(Path(wiki_root) if wiki_root is not None else WIKI_ROOT)
     if args.json:
         print(json.dumps(issues, indent=2, ensure_ascii=False))
     else:

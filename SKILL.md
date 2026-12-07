@@ -68,7 +68,7 @@ evidence packs are separate immutable files.
 | Destination | Source or generation rule |
 | --- | --- |
 | `CONVENTIONS.md` | Purpose-adapted bundle template above. |
-| `.llm-wiki.toml` | Copy [_templates/llm-wiki.toml](_templates/llm-wiki.toml): schema 1, runtime contract 3, five local providers. |
+| `.llm-wiki.toml` | Copy [_templates/llm-wiki.toml](_templates/llm-wiki.toml): schema 1, runtime contract 3, four default local providers. |
 | `wiki-agent.md` | Generate the operating authority described below. |
 | Agent pointer file | Append the pointer below once, preserving existing content; create it if absent. |
 | `README.md` | Purpose, directory map, and `Scripts & Tooling` quick start using the installed commands. |
@@ -78,7 +78,7 @@ evidence packs are separate immutable files.
 | `_templates/entity.md` | Entity/concept template described below. |
 | Primary directories, `entities/`, `sources/` | Empty content directories. |
 | `scripts/query.py`, `scripts/wiki_graph.py` | Copy the matching thin files from [_templates/adapters/](_templates/adapters/). |
-| `scripts/lint.py`, `scripts/render.py`, `scripts/eval.py` | Copy the matching files from [scripts/](scripts/). |
+| `scripts/lint.py`, `scripts/render.py`, `scripts/eval.py` | Copy the matching thin files from [_templates/adapters/](_templates/adapters/). |
 
 For Codex, append to `AGENTS.md`: `This folder contains a wiki. All agent
 instructions are in wiki-agent.md and must be adhered to.` Use the same pointer
@@ -122,11 +122,7 @@ State these operating boundaries once in the manual:
 - Run structural lint, render and diff review after wiki writes. Lint checks
   structure and references; it does not establish semantic consistency or
   detect live source drift. Those need an explicit semantic/source review.
-- Keep live judge eval opt-in and risk-triggered. Follow the local conventions'
-  zero-model preview (`--plan-judge-calls`), explicit call cap
-  (`--max-judge-calls`), candidate scope (`--changed-since`), and single
-  deliberate final-gate rules. Routine initialization and page/index/log
-  maintenance do not need a judge.
+- Run structural eval with `scripts/eval.py --gate`.
 
 The generated manual owns ongoing operations; keep the scaffold procedure in
 this skill.
@@ -134,10 +130,9 @@ this skill.
 ## 4. Verify and attach the fresh wiki
 
 Use `uv venv` in the new wiki and install the canonical package into that local
-`.venv` with `uv pip install <resolved-bundle-root>`. Use the actual bundle path
+`.venv` with `uv pip install -e <resolved-bundle-root>`. Use the actual bundle path
 for installation, not a hard-coded personal path in generated documentation.
 If `uv` is unavailable, ask before changing the environment or install method.
-Judge-specific dependencies are only needed for a separately requested judge.
 
 Run `.venv/bin/python3 scripts/lint.py` and
 `.venv/bin/python3 scripts/render.py`. Report unresolved findings; a structural

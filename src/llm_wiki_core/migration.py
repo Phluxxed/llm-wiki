@@ -23,11 +23,11 @@ from .config import (
 )
 from .contracts import CompileRequest, ContractError
 from .doctor import inspect_runtime
-from .script_drift import ADAPTER_MARKER, inspect_scripts
+from .script_drift import ADAPTER_MARKER, SCRIPT_PATHS, inspect_scripts
 
 
 MIGRATION_PLAN_VERSION = "1"
-_ALLOWED_TARGETS = frozenset({".llm-wiki.toml", "scripts/query.py", "scripts/wiki_graph.py"})
+_ALLOWED_TARGETS = frozenset({".llm-wiki.toml", *SCRIPT_PATHS})
 _RECEIPT_ID = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
 
 QUERY_ADAPTER = f'''\
@@ -142,6 +142,7 @@ def inspect_migration(wiki_root: str | Path) -> MigrationPlan:
         )
 
     adapter_content = {
+        **{f"scripts/{name}.py": QUERY_ADAPTER.replace("llm_wiki_core.legacy_cli", f"llm_wiki_core.wiki_scripts.{name}") for name in ("lint", "render", "eval")},
         "scripts/query.py": QUERY_ADAPTER,
         "scripts/wiki_graph.py": GRAPH_ADAPTER,
     }

@@ -20,7 +20,7 @@ def reload_lint_with_root(wiki_root: Path):
     """Reload lint with WIKI_ROOT pointing at a temp wiki dir."""
     if "lint" in sys.modules:
         del sys.modules["lint"]
-    import lint  # noqa: E402
+    from llm_wiki_core.wiki_scripts import lint  # noqa: E402
     lint.WIKI_ROOT = wiki_root
     return lint
 

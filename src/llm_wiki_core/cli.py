@@ -59,6 +59,14 @@ def build_parser() -> argparse.ArgumentParser:
         dest="workspace_remotes",
     )
 
+    recall = commands.add_parser("recall-eval", help="Score retrieval against labelled page paths")
+    recall.add_argument("--wiki", required=True)
+    recall.add_argument("--questions", required=True)
+    recall.add_argument("--ranker", action="append", required=True)
+    recall.add_argument("--split", choices=("dev", "test", "all"), default="all")
+    recall.add_argument("--k", type=int, default=5)
+    recall.add_argument("--json", action="store_true")
+
     export_parser = commands.add_parser("export-okf", help="Export a conforming OKF 0.2 exchange bundle")
     export_parser.add_argument("--wiki", required=True)
     export_parser.add_argument("--output", required=True)
@@ -162,6 +170,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             payload = compile_context(Path(args.wiki), request).to_dict()
             _print(payload)
+            return 0
+        if args.command == "recall-eval":
+            from .recall import evaluate, report
+            result = evaluate(args.wiki, args.questions, args.ranker, args.split, args.k)
+            if args.json:
+                _print(result)
+            else:
+                report(result)
             return 0
         if args.command == "export-okf":
             from .export_okf import export_okf, ExportError

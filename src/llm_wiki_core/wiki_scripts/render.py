@@ -18,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-import wiki_graph
+from llm_wiki_core import legacy_graph as wiki_graph
 from llm_wiki_core.okf import interpret_metadata
 
 try:
@@ -1726,11 +1726,12 @@ def run(wiki_root: Path, output_path: Path) -> None:
     output_path.write_text(html, encoding="utf-8")
 
 
-def main():
+def main(argv=None, wiki_root=None):
+    root = Path(wiki_root or Path.cwd())
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", default=str(WIKI_ROOT / "wiki.html"))
-    args = parser.parse_args()
-    run(WIKI_ROOT, Path(args.output))
+    parser.add_argument("--output", default=str(root / "wiki.html"))
+    args = parser.parse_args(argv)
+    run(root, Path(args.output))
     print(f"Wrote {args.output}")
 
 

@@ -23,7 +23,7 @@ def inspect_runtime(wiki_root: str | Path) -> dict[str, Any]:
         compatibility_status = "blocked"
     elif config.status in {"legacy_missing", "migration_required"}:
         compatibility_status = "migration_available"
-    elif any(result["status"] == "outdated_adapter" for result in scripts.values()):
+    elif any(result["status"] in {"missing", "outdated_adapter", "canonical_legacy_copy", "supported_customization"} for result in scripts.values()):
         compatibility_status = "migration_available"
     elif adapter_runtime["status"] == "missing_runtime":
         compatibility_status = "incompatible"
@@ -63,12 +63,13 @@ def inspect_runtime(wiki_root: str | Path) -> dict[str, Any]:
         "providers": {
             name: {
                 "status": (
-                    "unavailable" if config.config is None
+                    "disabled" if config.status == "legacy_missing" and name == "graph"
+                    else "unavailable" if config.config is None
                     else "ready" if name in config.config.compiler.providers
                     else "disabled"
                 )
             }
-            for name in DEFAULT_PROVIDERS
+            for name in (*DEFAULT_PROVIDERS, "graph")
         },
         "migration": _migration_status(root),
     }

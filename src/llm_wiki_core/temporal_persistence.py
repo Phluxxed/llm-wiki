@@ -557,7 +557,8 @@ def eligible_temporal_revisions(
         )
     else:
         fold = fold_temporal_claim_revisions(history, known_at=known_at)
-    by_id = {revision.revision_id: revision for revision in history if revision.revision_id in fold.complete_lineage_revision_ids}
+    visible_ids = set(fold.complete_lineage_revision_ids)
+    by_id = {revision.revision_id: revision for revision in history if revision.revision_id in visible_ids}
 
     if query.view == "lineage":
         return tuple(by_id[revision_id] for revision_id in fold.complete_lineage_revision_ids)

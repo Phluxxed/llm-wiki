@@ -15,8 +15,8 @@ CURRENT_RUNTIME_CONTRACT = "3"
 CONFIG_FILENAME = ".llm-wiki.toml"
 
 DEFAULT_EXCLUDES = (".git", ".venv", "node_modules")
-DEFAULT_PROVIDERS = ("seed", "frontmatter", "text", "graph", "source")
-KNOWN_PROVIDERS = set(DEFAULT_PROVIDERS)
+DEFAULT_PROVIDERS = ("seed", "frontmatter", "text", "source")
+KNOWN_PROVIDERS = {*DEFAULT_PROVIDERS, "graph"}
 KNOWN_STATES = {
     "current",
     "historical",

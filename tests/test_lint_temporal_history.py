@@ -34,7 +34,7 @@ def write_page(path: Path, frontmatter: dict) -> None:
 
 def load_lint(wiki_root: Path):
     sys.modules.pop("lint", None)
-    import lint  # noqa: E402
+    from llm_wiki_core.wiki_scripts import lint  # noqa: E402
 
     lint.WIKI_ROOT = wiki_root
     return lint

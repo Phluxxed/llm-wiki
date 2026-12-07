@@ -159,6 +159,9 @@ class DoctorScripts(StrictOutputModel):
 
     query: DoctorScript = Field(alias="scripts/query.py")
     wiki_graph: DoctorScript = Field(alias="scripts/wiki_graph.py")
+    lint: DoctorScript = Field(alias="scripts/lint.py")
+    render: DoctorScript = Field(alias="scripts/render.py")
+    eval: DoctorScript = Field(alias="scripts/eval.py")
 
 
 class DoctorAdapterRuntime(StrictOutputModel):

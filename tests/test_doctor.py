@@ -44,7 +44,7 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(result["config"]["status"], "legacy_missing")
         self.assertEqual(result["runtime"]["contract"], "3")
         self.assertEqual(result["scripts"]["scripts/query.py"]["status"], "canonical_legacy_copy")
-        self.assertEqual(result["providers"]["graph"], {"status": "unavailable"})
+        self.assertEqual(result["providers"]["graph"], {"status": "disabled"})
 
     def test_native_doctor_does_not_probe_loci(self):
         (self.wiki / ".llm-wiki.toml").write_text(VALID_CONFIG, encoding="utf-8")
@@ -55,7 +55,7 @@ class DoctorTest(unittest.TestCase):
         ):
             result = doctor("test")
         self.assertEqual(set(result["providers"]), {"seed", "frontmatter", "text", "graph", "source"})
-        self.assertTrue(all(value == {"status": "ready"} for value in result["providers"].values()))
+        self.assertTrue(all(value == {"status": "ready"} for name, value in result["providers"].items() if name != "graph"))
         self.assertNotIn("graph_backend", result["config"])
 
     def test_graph_readiness_respects_config(self):
@@ -101,7 +101,7 @@ class DoctorTest(unittest.TestCase):
 
         result = doctor("test")
 
-        self.assertEqual(result["compatibility"]["status"], "compatible")
+        self.assertEqual(result["compatibility"]["status"], "migration_available")
         self.assertEqual(result["config"]["schema_version"], "1")
         self.assertEqual(result["config"]["runtime_contract"], "3")
 

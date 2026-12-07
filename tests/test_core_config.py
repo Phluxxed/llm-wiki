@@ -57,7 +57,7 @@ class WikiConfigTest(unittest.TestCase):
         self.assertIsNone(result.error)
 
     def test_only_native_providers_are_defaults(self):
-        self.assertEqual(DEFAULT_PROVIDERS, ("seed", "frontmatter", "text", "graph", "source"))
+        self.assertEqual(DEFAULT_PROVIDERS, ("seed", "frontmatter", "text", "source"))
 
     def test_retired_graph_backends_are_rejected(self):
         for backend in ("loci", "legacy", "automatic", 3, False):
