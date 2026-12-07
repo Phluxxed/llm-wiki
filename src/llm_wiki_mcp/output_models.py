@@ -300,6 +300,10 @@ class WikiOverviewOutput(SuccessOrErrorOutput):
 
 
 class QueryPage(StrictOutputModel):
+    trust: str
+    last_changed: str
+    stale_after: str
+    stale: bool
     page: str
     title: str
     category: str
@@ -383,6 +387,10 @@ class WikiAroundOutput(SuccessOrErrorOutput):
 
 
 class WikiGetPageOutput(SuccessOrErrorOutput):
+    trust: str | None = None
+    last_changed: str | None = None
+    stale_after: str | None = None
+    stale: bool | None = None
     kind: Literal["page"] | None = None
     page: str | None = None
     title: str | None = None
@@ -393,7 +401,7 @@ class WikiGetPageOutput(SuccessOrErrorOutput):
     description: str | None = None
     content: str | None = None
     metadata: dict[str, JsonValue] | None = None
-    success_fields = frozenset({"kind", *PageRecord.model_fields, "content"})
+    success_fields = frozenset({"kind", *PageRecord.model_fields, "content", "trust", "last_changed", "stale_after", "stale"})
     success_field_variants = (success_fields, success_fields | {"metadata"})
 
 

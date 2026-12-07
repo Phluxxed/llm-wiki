@@ -182,9 +182,11 @@ def apply_migration(
     *,
     plan_hash: str,
     _fail_after: int | None = None,
+    target_kind: str = "runtime",
 ) -> dict[str, Any]:
     """Apply an inspected migration as a receipt-backed filesystem transaction."""
-    plan = inspect_migration(wiki_root)
+    from .record_migration import plan_records, verify_records
+    plan = inspect_migration(wiki_root) if target_kind == "runtime" else plan_records(wiki_root, target_kind)
     if plan.plan_hash != plan_hash:
         raise MigrationError(
             "MIGRATION_PLAN_STALE",
@@ -206,7 +208,7 @@ def apply_migration(
             "operations": [],
         }
 
-    _validate_operations(plan.operations)
+    _validate_operations(plan.operations, target_kind)
     receipt_id = _new_receipt_id()
     migration_root = _migration_root(plan.wiki_root)
     receipt_root = _safe_receipt_root(migration_root, receipt_id)
@@ -215,7 +217,7 @@ def apply_migration(
 
     operation_receipts: list[dict[str, Any]] = []
     for operation in plan.operations:
-        target = _safe_target(plan.wiki_root, operation.path)
+        target = _safe_target(plan.wiki_root, operation.path, target_kind)
         mode = target.stat().st_mode & 0o7777 if target.is_file() else None
         backup_relative: str | None = None
         if operation.before_sha256 is not None:
@@ -234,6 +236,7 @@ def apply_migration(
     receipt: dict[str, Any] = {
         "kind": "wiki_migration_receipt",
         "receipt_version": "1",
+        "migration_target": target_kind,
         "receipt_id": receipt_id,
         "status": "applying",
         "created_at": _utc_now(),
@@ -250,14 +253,14 @@ def apply_migration(
     applied = 0
     try:
         for operation in plan.operations:
-            target = _safe_target(plan.wiki_root, operation.path)
+            target = _safe_target(plan.wiki_root, operation.path, target_kind)
             _assert_precondition(target, operation.before_sha256, operation.path)
             _atomic_write_text(target, operation.content)
             applied += 1
             if _fail_after is not None and applied >= _fail_after:
                 raise RuntimeError("injected migration failure")
 
-        verification = verify_migration(plan.wiki_root)
+        verification = verify_migration(plan.wiki_root) if target_kind == "runtime" else verify_records(plan.wiki_root, receipt)
         if verification["status"] != "passed":
             raise MigrationError(
                 "MIGRATION_VERIFICATION_FAILED",
@@ -380,10 +383,10 @@ def rollback_migration(wiki_root: str | Path, *, receipt_id: str) -> dict[str, A
             "Migration receipt has no valid operation list",
             {"receipt_id": receipt_id},
         )
-    _validate_receipt_targets(operations)
+    _validate_receipt_targets(operations, receipt.get("migration_target", "runtime"))
     _validate_receipt_backups(receipt_root, operations)
     for operation in operations:
-        target = _safe_target(root, operation["path"])
+        target = _safe_target(root, operation["path"], receipt.get("migration_target", "runtime"))
         current = _sha256(target.read_bytes()) if target.is_file() else None
         if current != operation.get("after_sha256"):
             raise MigrationError(
@@ -573,8 +576,21 @@ def _sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def _validate_operations(operations: tuple[MigrationOperation, ...]) -> None:
-    invalid = sorted(operation.path for operation in operations if operation.path not in _ALLOWED_TARGETS)
+def _allowed(relative, kind):
+    if not isinstance(relative, str):
+        return False
+    if relative in _ALLOWED_TARGETS:
+        return True
+    if kind not in {"x-prefix", "records"}:
+        return False
+    path = Path(relative)
+    return (not path.is_absolute() and relative == path.as_posix() and
+            not any(part.startswith(".") for part in path.parts) and
+            (path.suffix == ".md" or path.parent == Path("_templates") and path.name.endswith(".schema.yaml")))
+
+
+def _validate_operations(operations: tuple[MigrationOperation, ...], kind="runtime") -> None:
+    invalid = sorted(operation.path for operation in operations if not _allowed(operation.path, kind))
     if invalid:
         raise MigrationError(
             "MIGRATION_TARGET_INVALID",
@@ -583,11 +599,11 @@ def _validate_operations(operations: tuple[MigrationOperation, ...]) -> None:
         )
 
 
-def _validate_receipt_targets(operations: list[Any]) -> None:
+def _validate_receipt_targets(operations: list[Any], kind="runtime") -> None:
     invalid = sorted(
         str(operation.get("path"))
         for operation in operations
-        if not isinstance(operation, dict) or operation.get("path") not in _ALLOWED_TARGETS
+        if not isinstance(operation, dict) or not _allowed(operation.get("path"), kind)
     )
     if invalid:
         raise MigrationError(
@@ -637,10 +653,10 @@ def _assert_precondition(target: Path, expected: str | None, relative: str) -> N
 
 def _restore_receipt_targets(root: Path, receipt_root: Path, receipt: dict[str, Any]) -> str:
     operations = receipt.get("operations", [])
-    _validate_receipt_targets(operations)
+    _validate_receipt_targets(operations, receipt.get("migration_target", "runtime"))
     errors: list[str] = []
     for operation in reversed(operations):
-        target = _safe_target(root, operation["path"])
+        target = _safe_target(root, operation["path"], receipt.get("migration_target", "runtime"))
         try:
             before = operation.get("before_sha256")
             backup_relative = operation.get("backup")
@@ -728,8 +744,8 @@ def _validate_wiki_paths(root: Path) -> None:
     _migration_root(root)
 
 
-def _safe_target(root: Path, relative: str) -> Path:
-    if relative not in _ALLOWED_TARGETS:
+def _safe_target(root: Path, relative: str, kind="runtime") -> Path:
+    if not _allowed(relative, kind):
         raise MigrationError(
             "MIGRATION_TARGET_INVALID",
             "Migration target is outside the runtime compatibility surface",

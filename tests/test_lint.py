@@ -474,11 +474,11 @@ class RequiredFrontmatterTest(unittest.TestCase):
 
     def test_invalid_native_verification_is_reported(self):
         (self.wiki_root / "index.md").write_text('---\nokf_version: "0.2"\n---\n')
-        fm = self._conformant_fm(status="stable", verified={"by": "human:vik", "at": "2026-06-17"})
+        fm = self._conformant_fm(status="stable", verified={"by": "human:vik", "at": "2026-06-17T00:00:00"})
         write_md(self.wiki_root / "policies/foo.md", fm, "")
         lint = reload_lint_with_root(self.wiki_root)
         issues = lint.run_checks(lint.collect_pages(), set(), set(), lint.collect_all_md_paths())
-        self.assertTrue(any(i["check"] == "okf_metadata" for i in issues))
+        self.assertTrue(any(i["check"] == "okf_datetime" for i in lint.inspect(self.wiki_root)[1]))
 
     def test_empty_type_flagged(self):
         write_md(self.wiki_root / "policies/foo.md", self._conformant_fm(type=""), "")

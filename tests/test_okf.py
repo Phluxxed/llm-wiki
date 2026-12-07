@@ -48,7 +48,7 @@ usage_window: {from: 2026-09-01T00:00:00Z, to: 2026-10-01T00:00:00Z}
             {"verified": "human:vik"}, {"verified": [{"by": "human:vik"}]},
             {"status": {}}, {"status": ["stable"]}, {"sources": "spec"},
             {"sources": [{"resource": "https://example.com", "usage_count": float("nan")}]},
-            {"stale_after": "2026-10-03"}, {"stale_after": "2026-10-03T00:00:00"},
+            {"stale_after": "2026-02-30"}, {"stale_after": "2026-10-03T00:00:00"},
             {"usage_window": {"from": "bad", "to": "bad"}},
         ):
             with self.subTest(invalid=invalid):

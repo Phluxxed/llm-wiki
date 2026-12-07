@@ -59,6 +59,10 @@ def build_parser() -> argparse.ArgumentParser:
         dest="workspace_remotes",
     )
 
+    stamp = commands.add_parser("stamp", help="Stamp pages edited by hand")
+    stamp.add_argument("--wiki", required=True)
+    stamp.add_argument("--by", required=True)
+
     recall = commands.add_parser("recall-eval", help="Score retrieval against labelled page paths")
     recall.add_argument("--wiki", required=True)
     recall.add_argument("--questions", required=True)
@@ -113,6 +117,8 @@ def build_parser() -> argparse.ArgumentParser:
     rollback_parser = migration_commands.add_parser("rollback")
     rollback_parser.add_argument("--wiki", required=True, help="Path to the wiki root")
     rollback_parser.add_argument("--receipt-id", required=True)
+    for command in migration_commands.choices.values():
+        command.add_argument("--to", choices=("runtime", "x-prefix", "records"), default="runtime")
     return parser
 
 
@@ -171,6 +177,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             payload = compile_context(Path(args.wiki), request).to_dict()
             _print(payload)
             return 0
+        if args.command == "stamp":
+            from .stamp import stamp
+            _print(stamp(args.wiki, args.by))
+            return 0
         if args.command == "recall-eval":
             from .recall import evaluate, report
             result = evaluate(args.wiki, args.questions, args.ranker, args.split, args.k)
@@ -217,12 +227,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         if args.command == "migrate":
-            if args.migration_command == "inspect":
+            if args.to != "runtime" and args.migration_command in {"inspect", "dry-run"}:
+                from .record_migration import plan_records
+                payload = plan_records(Path(args.wiki), args.to).to_dict()
+            elif args.to != "runtime" and args.migration_command == "verify":
+                from .record_migration import verify_records
+                root = Path(args.wiki).resolve()
+                latest = root / ".llm-wiki/migrations/latest.json"
+                if not latest.is_file():
+                    raise MigrationError("MIGRATION_RECEIPT_INVALID", "No migration receipt")
+                receipt = json.loads(latest.read_text())
+                if receipt.get("migration_target") != args.to:
+                    raise MigrationError("MIGRATION_RECEIPT_MISMATCH", "Wrong migration target")
+                payload = verify_records(root, receipt)
+            elif args.migration_command == "inspect":
                 payload = inspect_migration(Path(args.wiki)).to_dict()
             elif args.migration_command == "dry-run":
                 payload = dry_run_migration(Path(args.wiki)).to_dict()
             elif args.migration_command == "apply":
-                payload = apply_migration(Path(args.wiki), plan_hash=args.plan_hash)
+                payload = apply_migration(Path(args.wiki), plan_hash=args.plan_hash, target_kind=args.to)
             elif args.migration_command == "verify":
                 payload = verify_migration(Path(args.wiki))
             elif args.migration_command == "rollback":

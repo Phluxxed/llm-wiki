@@ -15,7 +15,7 @@ from typing import Any
 
 
 _INSTANT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
-_ACTOR = re.compile(r"^(?:(?:human|process):[^\s:]+|[^\s/]+/[^\s/]+)$")
+_ACTOR = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:[^\s]+|[^\s/]+/[^\s/]+)$")
 _FAMILIES = ("generated", "verified", "sources", "usage_window", "stale_after")
 _STATUSES = {"draft", "stable", "deprecated"}
 
@@ -47,6 +47,13 @@ def _json_safe(value: Any) -> Any:
 def _instant(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value if value.tzinfo is not None and value.utcoffset() is not None else None
+    if isinstance(value, date):
+        return datetime.combine(value, time.min, tzinfo=timezone.utc)
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return datetime.combine(date.fromisoformat(value), time.min, tzinfo=timezone.utc)
+        except ValueError:
+            return None
     if not isinstance(value, str) or _INSTANT.fullmatch(value) is None:
         return None
     try:
@@ -75,7 +82,7 @@ def _event_errors(value: Any, field: str, *, require_at: bool) -> list[str]:
         return [f"{field} must be a mapping"]
     errors = []
     if not isinstance(value.get("by"), str) or _ACTOR.fullmatch(value["by"]) is None:
-        errors.append(f"{field}.by must identify human:<id>, process:<id>, or <producer>/<version>")
+        errors.append(f"{field}.by must identify <scheme>:<id> or <producer>/<version>")
     if (require_at or "at" in value) and _instant(value.get("at")) is None:
         errors.append(f"{field}.at must be an ISO 8601 datetime with a UTC offset")
     return errors
@@ -181,7 +188,7 @@ def interpret_metadata(
         else:
             eligible.append(event)
     trust = "unverified"
-    if eligible and not errors and not (generated_at is not None and generated_at > cutoff):
+    if eligible and not errors and (generated is None or generated_at is not None and generated_at <= cutoff):
         trust = "human-reviewed" if any(event["by"].startswith("human:") for event in eligible) else "machine-confirmed"
     if trust == "unverified":
         flags.append("verification_missing")
@@ -195,7 +202,7 @@ def interpret_metadata(
         "generated": _json_safe(generated) if isinstance(generated, Mapping) else None,
         "verified": _json_safe(verified) if isinstance(verified, list) else [],
         "sources": _json_safe(sources) if isinstance(sources, list) else [],
-        "status": _json_safe(status),
+        "status": status.lower() if isinstance(status, str) else _json_safe(status),
         "stale_after": _json_safe(frontmatter.get("stale_after")),
         "trust": trust,
         "freshness": freshness,
@@ -241,3 +248,10 @@ def local_source_refs(
         if reference.startswith(prefix):
             refs.append(reference)
     return tuple(dict.fromkeys(refs))
+
+
+def read_fields(frontmatter, now=None):
+    metadata = interpret_metadata(frontmatter, as_of=now)
+    event = metadata["generated"] or {}
+    return {"trust": metadata["trust"], "last_changed": str(event.get("at") or ""),
+            "stale_after": str(metadata["stale_after"] or ""), "stale": metadata["freshness"] == "stale"}

@@ -380,7 +380,7 @@ def _validate_history(revisions: Sequence[TemporalClaimRevision]) -> tuple[Tempo
 
 def parse_temporal_claim_revisions(frontmatter: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> tuple[TemporalClaimRevision, ...]:
     if isinstance(frontmatter, Mapping):
-        raw = frontmatter["temporal_claim_revisions"] if "temporal_claim_revisions" in frontmatter else ()
+        raw = frontmatter.get("x-llmwiki-temporal_claim_revisions", frontmatter.get("temporal_claim_revisions", ()))
     else:
         raw = frontmatter
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
@@ -480,13 +480,12 @@ def _world_point_known(value: Any) -> datetime | None:
     return _instant(value.value)
 
 
-def _world_contains(revision: TemporalClaimRevision, world_at: str) -> bool:
+def _world_contains(revision: TemporalClaimRevision, point: datetime) -> bool:
     start = _world_point_known(revision.world_validity.from_)
     end_value = revision.world_validity.to
     end = _world_point_known(end_value)
     if start is None or (end_value.kind != "open" and end is None):
         return False
-    point = _instant(_timestamp(world_at, "world_at"))
     return start <= point and (end is None or point < end)
 
 
@@ -560,6 +559,7 @@ def eligible_temporal_revisions(
     visible_ids = set(fold.complete_lineage_revision_ids)
     by_id = {revision.revision_id: revision for revision in history if revision.revision_id in visible_ids}
 
+    world_point = _instant(_timestamp(query.world_at, "world_at")) if query.world_at is not None else None
     if query.view == "lineage":
         return tuple(by_id[revision_id] for revision_id in fold.complete_lineage_revision_ids)
 
@@ -570,7 +570,7 @@ def eligible_temporal_revisions(
             revision = by_id.get(revision_id)
             if revision is None or revision.decision not in _ESTABLISHED_DECISIONS:
                 continue
-            if query.world_at is not None and not _world_contains(revision, query.world_at):
+            if query.world_at is not None and not _world_contains(revision, world_point):
                 continue
             result.append(revision)
         return tuple(result)
@@ -594,7 +594,7 @@ def eligible_temporal_revisions(
                 continue
             if revision.revision_id in fold.contested_revision_ids:
                 continue
-            if query.world_at is not None and _world_contains(revision, query.world_at):
+            if query.world_at is not None and _world_contains(revision, world_point):
                 result.append(revision)
         return tuple(result)
 
@@ -605,7 +605,7 @@ def eligible_temporal_revisions(
             continue
         if revision_id in fold.contested_revision_ids:
             continue
-        if query.world_at is not None and _world_contains(revision, query.world_at):
+        if query.world_at is not None and _world_contains(revision, world_point):
             result.append(revision)
     return tuple(result)
 

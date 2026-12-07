@@ -10,7 +10,7 @@ from llm_wiki_core.config import ContentConfig, inspect_wiki_config
 from llm_wiki_core.compiler import compile_context as compile_wiki_context
 from llm_wiki_core.contracts import CompileRequest, ContractError
 from llm_wiki_core.legacy import LegacyRuntime
-from llm_wiki_core.okf import has_metadata, interpret_metadata
+from llm_wiki_core.okf import has_metadata, interpret_metadata, read_fields
 from llm_wiki_core.maintenance import (
     MAINTENANCE_CANDIDATE_KINDS,
     build_candidate_proposal,
@@ -512,6 +512,7 @@ def get_page(alias: str, page: str, max_chars: int = 4_000) -> dict[str, Any]:
         "content": runtime.page_content(resolved, max_chars=limit),
     }
     frontmatter = runtime.pages[resolved].frontmatter
+    result.update(read_fields(frontmatter))
     if has_metadata(frontmatter):
         result["metadata"] = interpret_metadata(frontmatter)
     return result

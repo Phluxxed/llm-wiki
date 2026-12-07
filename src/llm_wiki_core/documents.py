@@ -25,7 +25,7 @@ SYSTEM_EXCLUDE_DIRS = {
     "_templates",
     "scripts",
     ".git",
-    ".obsidian",
+    ".obsidian", ".llm-wiki",
     ".venv",
     "evals",
     ".eval",

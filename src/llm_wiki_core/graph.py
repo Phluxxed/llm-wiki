@@ -66,7 +66,7 @@ def collect_typed_edges(pages: Mapping[str, WikiPage]) -> list[Edge]:
             if target:
                 add(source_file, target, "body_link", 1.0)
 
-        mentioned_in = page.frontmatter.get("mentioned_in")
+        mentioned_in = page.frontmatter.get("x-llmwiki-mentioned_in", page.frontmatter.get("mentioned_in"))
         references = mentioned_in if isinstance(mentioned_in, list) else [mentioned_in] if mentioned_in else []
         for referrer in references:
             referrer_key = normalize_page_ref(str(referrer))

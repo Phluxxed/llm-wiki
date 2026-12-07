@@ -31,6 +31,7 @@ import json
 import re
 import sys
 
+from llm_wiki_core.records import lint_records, okf_structure, version
 from llm_wiki_core.okf import validate_metadata, local_source_refs
 from pathlib import Path
 
@@ -53,8 +54,8 @@ except ImportError as error:
 
 WIKI_ROOT = Path(__file__).parent.parent
 EXCLUDE_FILES = {"wiki-agent.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "CONVENTIONS.md", "README.md", "index.md", "log.md"}
-EXCLUDE_DIRS = {"sources", "_templates", "scripts", ".git", ".obsidian", ".venv", "evals", ".eval"}
-LINK_TARGET_EXCLUDE_DIRS = {".git", ".obsidian", ".venv", "evals", ".eval"}
+EXCLUDE_DIRS = {"sources", "_templates", "scripts", ".git", ".obsidian", ".llm-wiki", ".venv", "evals", ".eval"}
+LINK_TARGET_EXCLUDE_DIRS = {".git", ".obsidian", ".llm-wiki", ".venv", "evals", ".eval"}
 
 REQUIRED_FRONTMATTER = {"title", "category", "status", "owner", "tags", "created", "last_reviewed",
                         "type", "description"}
@@ -127,7 +128,7 @@ def collect_pages(root: Path | None = None) -> list[dict]:
 
 def check_temporal_history(file: str, frontmatter: dict) -> dict | None:
     """Validate an authored temporal history with the canonical parser."""
-    if "temporal_claim_revisions" not in frontmatter:
+    if not {"temporal_claim_revisions", "x-llmwiki-temporal_claim_revisions"}.intersection(frontmatter):
         return None
     if parse_temporal_claim_revisions is None:
         return {
@@ -507,6 +508,7 @@ def check_okf_conformance(root: Path | None = None) -> list[dict]:
     """
     root = WIKI_ROOT if root is None else root
     issues = []
+    issues.extend(okf_structure(root))
     for f in collect_unparseable_md(root):
         issues.append({
             "file": f,
@@ -546,7 +548,8 @@ def parse_risk_open_rows(text: str) -> list[str]:
 
 def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str], all_md_paths: set[str], root: Path | None = None) -> list[dict]:
     root = WIKI_ROOT if root is None else root
-    issues = check_project_metadata(pages)
+    native = version(root) >= (0, 2)
+    issues = check_project_metadata([{**p, "fm": {**p["fm"], "identity": p["fm"]["x-llmwiki-identity"]}} if "x-llmwiki-identity" in p["fm"] else p for p in pages])
     wiki_files = {p["file"] for p in pages}
 
     for p in pages:
@@ -569,22 +572,23 @@ def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str
                     "detail": f"link to '{raw}' does not resolve to any .md file in the wiki",
                 })
 
-        # Frontmatter completeness
-        for field in REQUIRED_FRONTMATTER:
-            if field not in fm or fm[field] is None or fm[field] == "":
-                issues.append({"file": f, "check": "frontmatter", "detail": f"missing field: {field}"})
+        if not native:
+            # Frontmatter completeness
+            for field in REQUIRED_FRONTMATTER:
+                if field not in fm or fm[field] is None or fm[field] == "":
+                    issues.append({"file": f, "check": "frontmatter", "detail": f"missing field: {field}"})
 
-        if not fm.get("timestamp") and not (isinstance(fm.get("generated"), dict) and fm["generated"].get("at")):
-            issues.append({"file": f, "check": "frontmatter", "detail": "missing timestamp or generated.at"})
-        if not isinstance(fm.get("type"), str) or not fm["type"].strip():
-            issues.append({"file": f, "check": "okf_metadata", "detail": "type must be a nonempty string"})
-        metadata = dict(fm)
-        index = root / "index.md"
-        version = parse_frontmatter(index.read_text(encoding="utf-8")).get("okf_version") if index.exists() else None
-        if str(version) != "0.2":
-            metadata.pop("status", None)  # Legacy workflow vocabulary.
-        for detail in validate_metadata(metadata):
-            issues.append({"file": f, "check": "okf_metadata", "detail": detail})
+            if not fm.get("timestamp") and not (isinstance(fm.get("generated"), dict) and fm["generated"].get("at")):
+                issues.append({"file": f, "check": "frontmatter", "detail": "missing timestamp or generated.at"})
+            if not isinstance(fm.get("type"), str) or not fm["type"].strip():
+                issues.append({"file": f, "check": "okf_metadata", "detail": "type must be a nonempty string"})
+            metadata = dict(fm)
+            index = root / "index.md"
+            declared_version = parse_frontmatter(index.read_text(encoding="utf-8")).get("okf_version") if index.exists() else None
+            if str(declared_version) != "0.2":
+                metadata.pop("status", None)  # Legacy workflow vocabulary.
+            for detail in validate_metadata(metadata):
+                issues.append({"file": f, "check": "okf_metadata", "detail": detail})
         for ref in local_source_refs(fm):
             if ref.startswith("sources/") and not (root / ref).is_file():
                 issues.append({"file": f, "check": "source_missing", "detail": f"provenance resource '{ref}' not found"})
@@ -618,7 +622,7 @@ def run_checks(pages: list[dict], source_files: set[str], index_entries: set[str
         # likely an ingest where the agent forgot to set the frontmatter source.
         # Skip entity/concept pages (legitimately have no source) and meta pages.
         is_meta_pre = "meta" in str(fm.get("category", "")).lower() or fm.get("type") == "meta"
-        if not src and not is_entity and not is_meta_pre:
+        if not native and not src and not is_entity and not is_meta_pre:
             body_refs = SOURCE_REF_RE.findall(p["text"])
             if body_refs:
                 unique = sorted(set(body_refs))
@@ -760,6 +764,8 @@ def print_report(issues: list[dict]) -> None:
 def inspect(root):
     pages = collect_pages(root)
     issues = run_checks(pages, collect_source_files(root), parse_index_entries(root), collect_all_md_paths(root), root)
+    if version(root) >= (0, 2):
+        issues.extend(lint_records(root, pages))
     return pages, issues + check_okf_conformance(root)
 
 

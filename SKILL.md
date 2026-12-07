@@ -43,13 +43,15 @@ report the missing route instead of copying scripts or editing content.
 
 ## 2. Establish purpose and page types
 
-Obtain both answers before scaffolding; use answers already given by the user.
+Obtain these answers before scaffolding; use answers already given by the user.
 Ask missing answers together:
 
 1. **What is this wiki for?** Domain, topic, team or agent purpose.
 2. **What are its primary page types?** Suggest types suited to that purpose,
    such as papers for research, runbooks for operations, decisions/specs for
-   product work, or self-model/work-history for an agent Brain.
+   product work, or work-history for an agent Brain.
+
+3. Which human or team owns the pages? Use `human:<id>` or `team:<id>`. Choose fields needed for search and a review window for each type. Leave historical records without a window.
 
 Multiple primary types share `entities/`, `sources/`, tooling, index and log.
 Each primary type gets its own directory, template and index section. Choose
@@ -72,11 +74,12 @@ evidence packs are separate immutable files.
 | `wiki-agent.md` | Generate the operating authority described below. |
 | Agent pointer file | Append the pointer below once, preserving existing content; create it if absent. |
 | `README.md` | Purpose, directory map, and `Scripts & Tooling` quick start using the installed commands. |
-| `index.md` | Root YAML `okf_version: "0.2"`, then an empty catalog section per primary type plus entities; show a commented bullet-link-and-description example. |
-| `log.md` | Initial `## [YYYY-MM-DD] init | Created wiki: ...` entry listing created files. |
+| `index.md` | Root YAML `okf_version: "0.3"`, title and one-sentence description, then an empty catalog section per primary type plus entities; show a commented bullet-link-and-description example. |
+| `log.md` | Today’s `## YYYY-MM-DD` heading, then `* **Initialization**: Created wiki: <files> (<actor>)`. |
 | `_templates/{type}.md` | One purpose-specific page template per primary type. |
 | `_templates/entity.md` | Entity/concept template described below. |
-| Primary directories, `entities/`, `sources/` | Empty content directories. |
+| `_templates/{type}.schema.yaml` | One schema per primary type and entity. Declare the type and directory, indexed fields (or `fields: []`), and optional positive `stale_after_days`. Base fields are already declared. |
+| Primary directories, `entities/`, `sources/` | Content directories, each with a .gitkeep. |
 | `scripts/query.py`, `scripts/wiki_graph.py` | Copy the matching thin files from [_templates/adapters/](_templates/adapters/). |
 | `scripts/lint.py`, `scripts/render.py`, `scripts/eval.py` | Copy the matching thin files from [_templates/adapters/](_templates/adapters/). |
 
@@ -86,22 +89,10 @@ in `GEMINI.md` for Gemini CLI; Claude Code uses `@wiki-agent.md` in `CLAUDE.md`.
 Create only the current host's pointer. An existing pointer file is the sole
 append exception to the scaffold's no-overwrite boundary.
 
-Primary templates need `title`, `category`, `status: draft`, `owner`, `tags`,
-`created`, `last_reviewed`, `type`, and `description` frontmatter. Pre-fill the
-chosen `type` so it matches `_templates/{type}.md`; the template's h2 headings
-are its lint-enforced sections. Derived pages declare `sources` entries such as
-`{resource: /sources/actual-file.md}`. Fill date fields with actual dates.
-
-Generation is prospective: add `generated` only with the actual `by` actor and
-optional timezone-aware `at`. Add `verified` only for actual identified checks;
-set `stale_after` only for an intentional timezone-aware review deadline. Omit
-unsupported provenance instead of deriving it from owner, review date, Git
-identity, or migration time. Preserve legacy `timestamp`, `source`, and
-`evidence` extensions when updating an existing wiki. Follow the adapted
-conventions for grounding and conformant export.
+Create template frontmatter in this order: `type`, `title`, `description`, `tags`, `status: draft`, `x-llmwiki-owner`, `x-llmwiki-category`, `generated: {by, at}`, then type-specific fields. Set the template generation time at scaffold creation. Leave out verification, deadline and sources until a page is checked, written or derived. The type schema declares each type-specific field. Project schemas include the top-level `x-llmwiki-identity` record with project_id, aliases and remotes.
 
 The entity template uses the same applicable metadata, `type: entity`,
-`category: Entities & Concepts`, and `mentioned_in: []`. Its required sections
+`x-llmwiki-category: Entities & Concepts`, and `x-llmwiki-mentioned_in: []`. Its required sections
 are `What It Is`, `How We Use It`, and `Where It Appears`; concept pages use
 `type: concept`. Use the conventions' attention/open-question blockquotes where
 useful; reserve full risk tables for page types that need them.
@@ -110,6 +101,7 @@ Generate `wiki-agent.md` with the purpose, directory/type map and required
 sections, and make the local `CONVENTIONS.md` its reference for detailed rules.
 State these operating boundaries once in the manual:
 
+- Use `llm-wiki stamp --wiki . --by <actor>` after hand edits. A content write renews generated and the type deadline. Verification requires an explicit `wiki_confirm_page` after checking evidence.
 - Preserve immutable `sources/`; derived claims retain their source/evidence
   references. Maintain `index.md` and append `log.md` when wiki content changes.
 - Read this manual before mutation. User authority and the target wiki's

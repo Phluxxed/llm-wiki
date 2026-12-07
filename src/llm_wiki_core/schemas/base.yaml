@@ -1,0 +1,28 @@
+type: base
+fields:
+  - {index: 1, name: type, type: string, required: true}
+  - {index: 2, name: title, type: string, required: true}
+  - {index: 3, name: description, type: string, required: true}
+  - {index: 4, name: resource, type: string}
+  - {index: 5, name: tags, type: array, items: string, required: true}
+  - {index: 6, name: status, type: enum, values: [draft, stable, deprecated], required: true}
+  - {index: 7, name: generated, type: map, required: true}
+  - {index: 8, name: verified, type: array, items: map}
+  - {index: 9, name: stale_after, type: datetime}
+  - {index: 10, name: sources, type: array, items: map}
+  - {index: 11, name: usage_window, type: map}
+  - {index: 12, name: superseded_by, type: string}
+  - {index: 13, name: x-llmwiki-owner, type: string, required: true}
+  - {index: 14, name: x-llmwiki-category, type: string, required: true}
+  - {index: 15, name: x-llmwiki-mentioned_in, type: array, items: string}
+  - {index: 16, name: x-llmwiki-knowledge_state, type: enum, values: [current, historical, superseded, contradicted, weak, inferred, unspecified]}
+  - {index: 17, name: x-llmwiki-temporal_claim_revisions, type: array, items: map}
+  - {index: 18, name: x-llmwiki-kind, type: string}
+  - {index: 19, name: x-llmwiki-aliases, type: array, items: string}
+  - {index: 20, name: x-llmwiki-relations, type: array, items: map}
+  - {index: 21, name: owner, type: string, deprecated: true, replaced_by: x-llmwiki-owner}
+  - {index: 22, name: category, type: string, deprecated: true, replaced_by: x-llmwiki-category}
+  - {index: 23, name: mentioned_in, type: array, items: string, deprecated: true, replaced_by: x-llmwiki-mentioned_in}
+  - {index: 24, name: knowledge_state, type: string, deprecated: true, replaced_by: x-llmwiki-knowledge_state}
+  - {index: 25, name: temporal_claim_revisions, type: array, items: map, deprecated: true, replaced_by: x-llmwiki-temporal_claim_revisions}
+  - {index: 26, name: created, type: string, deprecated: true}

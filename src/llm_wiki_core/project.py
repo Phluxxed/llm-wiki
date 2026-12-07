@@ -121,7 +121,7 @@ class ProjectIndex:
         for path in sorted(pages):
             page = pages[path]
             is_project = page.type.casefold() == "project"
-            has_identity = "identity" in page.frontmatter
+            has_identity = "identity" in page.frontmatter or "x-llmwiki-identity" in page.frontmatter
             if not is_project and has_identity:
                 invalid_pages.add(path)
                 diagnostics.append(
@@ -429,7 +429,7 @@ def validate_project_remote(value: Any, index: int) -> str:
 
 
 def _parse_identity(page: WikiPage) -> _IdentityParse:
-    raw = page.frontmatter.get("identity")
+    raw = page.frontmatter.get("x-llmwiki-identity", page.frontmatter.get("identity"))
     if not isinstance(raw, Mapping):
         return _IdentityParse(None, ("identity must be an object",))
     unknown = set(raw) - {"project_id", "aliases", "remotes"}

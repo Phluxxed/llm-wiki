@@ -1,0 +1,1 @@
+Markdown bundles and licence from https://github.com/open-knowledge-format/open-knowledge-format at 527e81aff55992be21507e97004286789126f88c. The same revision supplies docs/okf/SPEC-0.3.md.

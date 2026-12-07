@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .okf import _instant, read_fields
 from .config import ContentConfig
 from .documents import WikiPage, collect_pages, safe_source_path
 from .graph import (
@@ -70,14 +71,15 @@ class LegacyRuntime:
             pages = [
                 page
                 for page in pages
-                if category.lower() in str(page.frontmatter.get("category") or "").lower()
+                if category.lower() in str(page.frontmatter.get("x-llmwiki-category", page.frontmatter.get("category")) or "").lower()
             ]
         if page_type:
             pages = [page for page in pages if page.type.lower() == page_type.lower()]
         if tag:
             pages = [page for page in pages if tag.lower() in {value.lower() for value in page.tags}]
         if stale is not None:
-            pages = [page for page in pages if (_days_since(page.frontmatter.get("last_reviewed")) or 0) >= stale]
+            now = datetime.now(timezone.utc)
+            pages = [page for page in pages if (deadline := _instant(page.frontmatter.get("stale_after"))) is not None and (now - deadline).days >= stale]
         if risks:
             rows = []
             for page in pages:
@@ -91,10 +93,11 @@ class LegacyRuntime:
                 {
                     "page": page.path,
                     "title": page.title,
-                    "category": str(page.frontmatter.get("category") or ""),
+                    "category": str(page.frontmatter.get("x-llmwiki-category", page.frontmatter.get("category")) or ""),
                     "status": str(page.frontmatter.get("status") or ""),
                     "type": page.type.lower(),
                     "tags": list(page.tags),
+                    **read_fields(page.frontmatter),
                     "last_reviewed": _format_date(page.frontmatter.get("last_reviewed")),
                 }
                 for page in pages
@@ -234,7 +237,7 @@ class LegacyRuntime:
             "page": page,
             "title": record.title,
             "type": record.type,
-            "category": str(record.frontmatter.get("category") or ""),
+            "category": str(record.frontmatter.get("x-llmwiki-category", record.frontmatter.get("category")) or ""),
             "tags": list(record.tags),
             "source": str(record.frontmatter.get("source") or ""),
             "description": str(record.frontmatter.get("description") or ""),

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from llm_wiki_core import legacy_graph as wiki_graph
-from llm_wiki_core.okf import interpret_metadata
+from llm_wiki_core.okf import interpret_metadata, read_fields, _instant
 
 try:
     import yaml
@@ -33,7 +33,7 @@ except ImportError:
 
 WIKI_ROOT = Path(__file__).parent.parent
 EXCLUDE_FILES = {"wiki-agent.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "CONVENTIONS.md", "README.md", "index.md", "log.md"}
-EXCLUDE_DIRS = {"sources", "_templates", "scripts", ".git", ".obsidian", ".venv", "evals", ".eval", "docs", "tests"}
+EXCLUDE_DIRS = {"sources", "_templates", "scripts", ".git", ".obsidian", ".llm-wiki", ".venv", "evals", ".eval", "docs", "tests"}
 
 
 def parse_frontmatter(text: str) -> dict:
@@ -690,7 +690,8 @@ function provBadge(p) {
   const c = p.source ? 'prov-source' : 'prov-synth';
   return '<span class="badge ' + c + '">' + (p.source ? 'source' : 'synthesized') + '</span>';
 }
-function agoSpan(p) { const a = daysAgo(p.last_reviewed); return a ? '<span>updated ' + a + '</span>' : ''; }
+function overdue(p) { return p.stale_after && !p.stale_after_malformed && Date.now() >= Date.parse(p.stale_after); }
+function agoSpan(p) { if (overdue(p)) return '<span class="badge">stale</span>'; const a = daysAgo(p.last_reviewed); return a ? '<span>updated ' + a + '</span>' : ''; }
 
 function renderHome() {
   const root = document.getElementById('view-home');
@@ -898,7 +899,7 @@ function renderPage(path) {
   const readMin = Math.max(1, Math.round(words / 200));
   const meta = [];
   if (page.owner)         meta.push('owner ' + escHtml(page.owner));
-  if (page.last_reviewed) meta.push('reviewed ' + escHtml(page.last_reviewed));
+  if (page.last_changed) meta.push('changed ' + escHtml(page.last_changed));
   meta.push(readMin + ' min read');
   const metaHtml = meta.join('<span class="meta-sep">·</span>');
   const provClass = page.source ? 'prov-source' : 'prov-synth';
@@ -918,7 +919,7 @@ function renderPage(path) {
     : '';
   const evidence =
     railBlock('Source', sourceHtml) +
-    railBlock('Trust and freshness', '<p>' + escHtml((page.metadata || {}).trust || 'unverified') + ' · ' + escHtml((page.metadata || {}).freshness || 'unknown') + '</p>' +
+    railBlock('Trust and freshness', '<p>' + escHtml((page.metadata || {}).trust || 'unverified') + ' · ' + escHtml(page.stale_after_malformed ? 'stale_after is unreadable' : page.stale_after ? (overdue(page) ? 'stale since ' : 'fresh until ') + page.stale_after : '') + '</p>' +
       ((page.metadata || {}).flags || []).filter(flag => flag !== 'verification_missing').map(flag => '<p>' + escHtml(flag.replaceAll('_', ' ')) + '</p>').join('') +
       ((page.metadata || {}).sources || []).map(source => '<p>' + escHtml(source.title || sourceLabel((source.resource || '').replace(/^[/]/, ''))) + '</p>').join('')) +
     railBlock('Open questions', qsHtml, pageQs.length) +
@@ -1633,13 +1634,14 @@ def render_html(
                 "path": path,
                 "title": p["title"],
                 "type": p["type"],
-                "category": p["fm"].get("category") or "",
+                "category": p["fm"].get("x-llmwiki-category", p["fm"].get("category")) or "",
                 "status": p["fm"].get("status") or "",
                 "workflow_status": p["fm"].get("workflow_status") or "",
                 "metadata": interpret_metadata(p["fm"]),
-                "owner": p["fm"].get("owner") or "",
+                "owner": p["fm"].get("x-llmwiki-owner", p["fm"].get("owner")) or "",
                 "tags": list(p["tags"]),
-                "created": str(p["fm"].get("created") or ""),
+                **read_fields(p["fm"]),
+                "stale_after_malformed": "stale_after" in p["fm"] and _instant(p["fm"]["stale_after"]) is None,
                 "last_reviewed": str(p["fm"].get("last_reviewed") or ""),
                 "source": p["fm"].get("source") or "",
                 "summary": p["fm"].get("description") or "",
@@ -1663,7 +1665,7 @@ def render_html(
         "open_qs": list(open_qs),
         "search": list(search_docs),
     }
-    data_json = json.dumps(data, ensure_ascii=False)
+    data_json = json.dumps(data, ensure_ascii=False).translate({ord(c): f"\\u{ord(c):04x}" for c in "<>&\u2028\u2029"})
 
     view_ids = ["home", "positions", "page", "search", "graph", "risks", "recent", "open-qs", "entities", "sources"]
     view_divs = "\n".join(f'    <section class="view" id="view-{vid}"></section>' for vid in view_ids)
