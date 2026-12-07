@@ -59,6 +59,15 @@ def build_parser() -> argparse.ArgumentParser:
         dest="workspace_remotes",
     )
 
+    ontology = commands.add_parser("ontology", help="Inspect typed relations")
+    for_op = ontology.add_subparsers(dest="ontology_command", required=True)
+    for name in ("show", "check", "coverage", "relations", "resolve"):
+        op = for_op.add_parser(name)
+        op.add_argument("--wiki", required=True)
+        if name == "relations":
+            op.add_argument("--page", required=True)
+        if name == "resolve":
+            op.add_argument("--name", required=True)
     ledger = commands.add_parser("ledger", help="Inspect or administer wiki write grants")
     operations = ledger.add_subparsers(dest="ledger_command", required=True)
     for name in ("list", "verify", "grant", "revoke"):
@@ -185,6 +194,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                 request_data
             )
             payload = compile_context(Path(args.wiki), request).to_dict()
+            _print(payload)
+            return 0
+        if args.command == "ontology":
+            from .ontology import Ontology
+            model = Ontology(Path(args.wiki), growth=True)
+            op = args.ontology_command
+            if op == "check":
+                _print({"issues":model.issues})
+                return int(any(i["severity"] == "error" for i in model.issues))
+            if op == "relations":
+                payload = model.relations(args.page)
+            elif op == "resolve":
+                payload = model.resolve(args.name)
+            else:
+                payload = model.show()
+                if op == "coverage":
+                    payload = payload["coverage"]
             _print(payload)
             return 0
         if args.command == "ledger":

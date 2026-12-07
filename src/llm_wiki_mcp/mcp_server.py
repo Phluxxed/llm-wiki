@@ -14,6 +14,8 @@ from llm_wiki_core.writes import WriteScope, workspace, write
 from llm_wiki_mcp.registry import get_wiki
 from mcp.server.mcpserver.resolve import Resolve
 from mcp.server.elicitation import ElicitationResult
+from llm_wiki_core.ontology import Ontology
+from .output_models import WikiOntologyOutput, WikiRelationsOutput, WikiResolveOutput
 from llm_wiki_core import ledger
 from .access import EmptyForm, finish, permission, refresh_expired
 from .output_models import WikiWriteAccessOutput, WikiWriteOutput, WikiWriteScopeOutput, WikiLedgerOutput
@@ -470,6 +472,29 @@ def create_server() -> MCPServer:
             decision: Annotated[ElicitationResult[EmptyForm], Resolve(permission)]) -> Annotated[CallToolResult, WikiWriteAccessOutput]:
         """Request a user-only grant for this workspace. structuredContent is authoritative."""
         return _handle_wiki_error(lambda: finish(root(alias), target, reason, decision))
+
+    @mcp.tool()
+    def wiki_ontology(alias: str) -> Annotated[CallToolResult, WikiOntologyOutput]:
+        """Read the wiki ontology and coverage. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: Ontology(root(alias), growth=True).show())
+
+    @mcp.tool()
+    def wiki_relations(alias: str, page: str) -> Annotated[CallToolResult, WikiRelationsOutput]:
+        """List typed and untyped neighbours. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: Ontology(root(alias)).relations(page))
+
+    @mcp.tool()
+    def wiki_resolve(alias: str, name: str) -> Annotated[CallToolResult, WikiResolveOutput]:
+        """Resolve a name or alias. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: Ontology(root(alias)).resolve(name))
+
+    @mcp.tool()
+    def wiki_relate(alias: str, page: str, log_note: str, model: str, add: list[dict[str, Any]] | None = None,
+                   remove: list[dict[str, Any]] | None = None, kind: str | None = None,
+                   aliases: list[str] | None = None) -> Annotated[CallToolResult, WikiWriteOutput]:
+        """Update typed relations under the write lock. structuredContent is authoritative."""
+        return _handle_wiki_error(lambda: write(root(alias), "relate", page=page, log_note=log_note, model=model,
+                                                add=add, remove=remove, kind=kind, aliases=aliases))
 
     mcp.middleware.insert(0, refresh_expired)
     return mcp

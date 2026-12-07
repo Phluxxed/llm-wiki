@@ -1345,3 +1345,33 @@ class WikiWriteAccessOutput(SuccessOrErrorOutput):
     edge: dict[str, str] | None = None
     next_step: str | None = None
     success_fields = frozenset({"kind", "outcome", "writer", "target", "edge", "next_step"})
+
+
+class WikiOntologyOutput(SuccessOrErrorOutput):
+    kind: Literal["ontology"] | None = None
+    enabled: bool | None = None
+    ontology: dict[str, JsonValue] | None = None
+    coverage: dict[str, JsonValue] | None = None
+    issues: list[dict[str, JsonValue]] | None = None
+    success_fields = frozenset(('kind', 'enabled', 'ontology', 'coverage', 'issues'))
+
+
+class WikiRelationsOutput(SuccessOrErrorOutput):
+    kind: Literal["relations"] | None = None
+    page: str | None = None
+    title: str | None = None
+    page_class: str | None = None
+    class_path: list[str] | None = None
+    aliases: list[str] | None = None
+    relations: list[dict[str, JsonValue]] | None = None
+    untyped_links: list[dict[str, str]] | None = None
+    issues: list[dict[str, JsonValue]] | None = None
+    success_fields = frozenset(('kind', 'page', 'title', 'page_class', 'class_path', 'aliases', 'relations', 'untyped_links', 'issues'))
+
+
+class WikiResolveOutput(SuccessOrErrorOutput):
+    kind: Literal["resolve"] | None = None
+    name: str | None = None
+    matches: list[dict[str, str]] | None = None
+    close: list[str] | None = None
+    success_fields = frozenset(('kind', 'name', 'matches', 'close'))

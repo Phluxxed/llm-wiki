@@ -766,6 +766,8 @@ def inspect(root):
     issues = run_checks(pages, collect_source_files(root), parse_index_entries(root), collect_all_md_paths(root), root)
     if version(root) >= (0, 2):
         issues.extend(lint_records(root, pages))
+    from llm_wiki_core.ontology import Ontology
+    issues.extend(Ontology(root, growth=True).issues)
     return pages, issues + check_okf_conformance(root)
 
 

@@ -30,7 +30,7 @@ class LegacyRuntime:
         self.root = Path(wiki_root).expanduser().resolve()
         self.content = content or ContentConfig()
         self.pages = collect_pages(self.root, content=self.content)
-        self.edges = collect_typed_edges(self.pages)
+        self.edges = collect_typed_edges(self.pages, self.root)
 
     def overview(self) -> dict[str, Any]:
         health = graph_health(self.pages, self.edges)

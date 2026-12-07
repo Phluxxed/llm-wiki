@@ -15,7 +15,7 @@ class GraphProvider:
     def collect(self, context: ProviderContext) -> list[CandidateEvidence]:
         if "relationship" not in context.shapes:
             return []
-        edges = collect_typed_edges(context.pages)
+        edges = collect_typed_edges(context.pages, context.wiki_root)
         terms = question_terms(context.request.question)
         named_anchors = {
             path for path, page in context.pages.items()
@@ -196,7 +196,8 @@ def _edge_candidate(
                     )
         return None
 
-    target_page = context.pages[edge.target]
+    is_relation = edge.type.startswith("relation:")
+    target_page = context.pages[edge.source if is_relation else edge.target]
     state = normalize_knowledge_state(target_page.frontmatter)
     bridge_signals = (
         (
@@ -212,10 +213,10 @@ def _edge_candidate(
         id=f"graph:{edge.source}->{edge.target}:{edge.type}",
         provider="graph",
         route="connecting_path",
-        page=edge.target,
+        page=target_page.path,
         source=None,
-        locator={"field": "mentioned_in"},
-        content=f"mentioned_in: {edge.source}",
+        locator={"field": "x-llmwiki-relations" if is_relation else "mentioned_in"},
+        content=f"{edge.type}: {edge.target}" if is_relation else f"mentioned_in: {edge.source}",
         roles=("bridge",),
         selection_signals=bridge_signals,
         authored_state=state.normalized,

@@ -1,0 +1,29 @@
+version: 1
+description: Typed relations among a wiki's projects, entities and records.
+classes:
+  - {id: thing}
+  - {id: project, parent: thing, types: [project]}
+  - {id: record, parent: thing, types: [work-history]}
+  - {id: pattern, parent: thing, types: [pattern]}
+  - {id: concept, parent: thing, types: [concept]}
+  - {id: entity, parent: thing, types: [entity]}
+  - {id: tool, parent: entity}
+  - {id: system, parent: entity}
+  - {id: data, parent: entity}
+  - {id: policy, parent: entity}
+  - {id: person, parent: entity}
+  - {id: team, parent: entity}
+  - {id: event, parent: entity}
+predicates:
+  - {id: part_of, inverse: has_part, domain: [thing], range: [project, tool, system, team]}
+  - {id: uses, inverse: used_by, domain: [project, tool, system, team, person, pattern], range: [tool, system, data, project, policy]}
+  - {id: replaces, inverse: replaced_by, domain: [thing], range: [thing]}
+  - {id: derived_from, inverse: source_of, domain: [thing], range: [thing]}
+  - {id: follows, inverse: followed_by, domain: [project, tool, system, team, person], range: [pattern]}
+  - {id: constrained_by, inverse: constrains, domain: [project, tool, system, data, pattern], range: [policy, system]}
+  - {id: owned_by, inverse: owns, domain: [project, tool, system, data, policy], range: [person, team], cardinality: one}
+  - {id: informs, inverse: informed_by, domain: [thing], range: [project, pattern, concept, tool]}
+  - {id: broader, inverse: narrower, domain: [pattern, concept], range: [pattern, concept]}
+  - {id: about, inverse: subject_of, domain: [record], range: [thing]}
+  - {id: contrasts_with, symmetric: true}
+  - {id: related_to, symmetric: true}

@@ -35,6 +35,10 @@ REGISTRY_NAVIGATION_TOOLS = {
     "wiki_graph_health",
 }
 TOOL_OUTPUT_MODELS = {
+    "wiki_ontology": "WikiOntologyOutput",
+    "wiki_relations": "WikiRelationsOutput",
+    "wiki_resolve": "WikiResolveOutput",
+    "wiki_relate": "WikiWriteOutput",
     "wiki_write_scope": "WikiWriteScopeOutput",
     "wiki_edit_page": "WikiWriteOutput",
     "wiki_append_section": "WikiWriteOutput",

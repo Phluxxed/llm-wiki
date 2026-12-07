@@ -221,6 +221,13 @@ def write(root, action, *, model, log_note, page=None, caller=None, **inputs):
     now = datetime.now().astimezone()
     with write_lock(root):
         scope = WriteScope(root, caller or workspace())
+        if action == "relate":
+            from .ontology import Ontology
+            ontology = Ontology(root, scope.pages)
+            ontology.require()
+            if all(inputs.get(k) is None for k in ("add", "remove", "kind", "aliases")):
+                raise ContractError("INVALID_INPUT", "Supply a relation, kind or alias change")
+            page = ontology.page(page)
         create = action == "create"
         if create:
             name = inputs["type"]
@@ -271,7 +278,9 @@ def write(root, action, *, model, log_note, page=None, caller=None, **inputs):
             old, body = parts(text)
             if not old:
                 raise ContractError("NO_FRONTMATTER", "Page has no frontmatter")
-            if action == "edit":
+            if action == "relate":
+                text = set_fields(text, ontology.edit(page, old, inputs))
+            elif action == "edit":
                 needle = inputs["old_text"]
                 matches = text.count(needle) if needle else 0
                 if matches != 1:

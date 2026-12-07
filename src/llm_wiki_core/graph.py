@@ -33,6 +33,8 @@ def normalize_page_ref(raw: str) -> str:
 
 def resolve_link(raw: str, source_file: str, targets: set[str] | Mapping[str, object]) -> str | None:
     reference = str(raw).replace("\\", "/")
+    if reference.startswith("/"):
+        return reference[1:] if reference[1:] in targets else None
     cleaned = reference[2:] if reference.startswith("./") else reference
     if cleaned in targets:
         return cleaned
@@ -49,7 +51,7 @@ def resolve_link(raw: str, source_file: str, targets: set[str] | Mapping[str, ob
     return resolved if resolved in targets else None
 
 
-def collect_typed_edges(pages: Mapping[str, WikiPage]) -> list[Edge]:
+def collect_typed_edges(pages: Mapping[str, WikiPage], wiki_root: Path | None = None) -> list[Edge]:
     edges: dict[tuple[str, str, str], Edge] = {}
 
     def add(source: str, target: str, edge_type: str, weight: float) -> None:
@@ -73,6 +75,13 @@ def collect_typed_edges(pages: Mapping[str, WikiPage]) -> list[Edge]:
             if referrer_key in pages:
                 add(referrer_key, source_file, "mentioned_in", 2.0)
 
+    if wiki_root is not None and (wiki_root / "_templates/ontology.yaml").is_file():
+        from .ontology import Ontology
+        model = Ontology(wiki_root, pages)
+        for statement in model.statements:
+            source = statement["stated_on"]
+            target = statement["object"] if statement["subject"] == source else statement["subject"]
+            add(source, target, "relation:" + statement["stated_as"], 3.0)
     return sorted(edges.values())
 
 
