@@ -15,6 +15,8 @@ ATTENTION_RE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 LOG_LINE_RE = re.compile(r"^##\s*\[(\d{4}-\d{2}-\d{2})\]\s*([^|]+?)\s*\|\s*(.+?)\s*$")
+LOG_DAY_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
+LOG_ENTRY_RE = re.compile(r"^[*-] \*\*([^*]+)\*\*:\s*(.*)$")
 OPEN_RISK_MARKERS = ("⚠️", "🔲")
 
 
@@ -285,18 +287,21 @@ def collect_log(wiki_root: Path) -> list[dict]:
     path = wiki_root / "log.md"
     if not path.is_file():
         return []
+    legacy_entries = []
     entries = []
+    day = None
     for line in path.read_text(encoding="utf-8").splitlines():
-        match = LOG_LINE_RE.match(line.strip())
-        if match:
-            entries.append(
-                {
-                    "date": match.group(1),
-                    "action": match.group(2).strip(),
-                    "detail": match.group(3).strip(),
-                }
-            )
-    return list(reversed(entries))
+        if heading := LOG_DAY_RE.fullmatch(line):
+            day = heading[1]
+        elif old := LOG_LINE_RE.fullmatch(line):
+            day = None
+            legacy_entries.append({"date": old[1], "action": old[2].strip(), "detail": old[3].strip()})
+        elif day and (entry := LOG_ENTRY_RE.fullmatch(line)):
+            entries.append({"date": day, "action": entry[1], "detail": entry[2]})
+        elif day and entries and entries[-1]["date"] == day and line.startswith(("  ", "\t")) and line.strip():
+            entries[-1]["detail"] += "\n" + line.strip()
+    entries.extend(reversed(legacy_entries))
+    return sorted(entries, key=lambda entry: entry["date"], reverse=True)
 
 
 def _edge_steps(edges: list[Edge], page: str) -> list[tuple[str, str, Edge]]:

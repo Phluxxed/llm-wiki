@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .config import KNOWN_STATES
+from . import fields
 
 
 @dataclass(frozen=True)
@@ -16,8 +17,12 @@ class KnowledgeState:
 def normalize_knowledge_state(
     frontmatter: Mapping[str, Any],
     *,
-    field_name: str = "knowledge_state",
+    field_name: str | None = None,
 ) -> KnowledgeState:
+    # Direct low-level callers can still inspect old records. Runtime readers
+    # pass their configured native field and do not fall back to old names.
+    if field_name is None:
+        field_name = fields.KNOWLEDGE_STATE if fields.KNOWLEDGE_STATE in frontmatter else "knowledge_state"
     raw = frontmatter.get(field_name)
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return KnowledgeState(authored=None, normalized="unspecified")

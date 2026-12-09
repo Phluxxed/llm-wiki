@@ -2,9 +2,8 @@
 """
 render.py — generate wiki.html: a single self-contained reader for the wiki.
 
-Replaces scripts/graph.py. Same call pattern (the agent runs this after every
-wiki change), but produces a richer artifact with nine views: Home, Page,
-Search, Graph, Risks, Recent changes, Open questions, Entities, Sources.
+Replaces scripts/graph.py. Run this after each wiki change to build the reader.
+Wikis with an ontology also get Ontology and Relations graph views.
 
 Usage:
     .venv/bin/python3 scripts/render.py            # writes wiki.html to wiki root
@@ -20,6 +19,9 @@ from pathlib import Path
 
 from llm_wiki_core import legacy_graph as wiki_graph
 from llm_wiki_core.okf import interpret_metadata, read_fields, _instant
+from ..graph import collect_log
+from ..ontology import Ontology
+from ..records import require_version
 
 try:
     import yaml
@@ -186,22 +188,6 @@ def extract_risks(pages: dict) -> list[dict]:
                 **row,
             })
     return risks
-
-
-LOG_LINE_RE = re.compile(r"^##\s*\[(\d{4}-\d{2}-\d{2})\]\s*([^|]+?)\s*\|\s*(.+?)\s*$")
-
-
-def collect_log(wiki_root: Path = WIKI_ROOT) -> list[dict]:
-    log_path = wiki_root / "log.md"
-    if not log_path.exists():
-        return []
-    entries = []
-    for line in log_path.read_text(encoding="utf-8").splitlines():
-        m = LOG_LINE_RE.match(line)
-        if m:
-            entries.append({"date": m.group(1), "action": m.group(2), "detail": m.group(3)})
-    entries.sort(key=lambda e: e["date"], reverse=True)
-    return entries
 
 
 def resolve_link(raw: str, src_file: str, targets: set | dict) -> str | None:
@@ -556,6 +542,9 @@ input[type="text"]:focus { border-color: #60a5fa; }
 /* ── Graph view ───────────────────────────────────────────────────────── */
 #view-graph.active { display: block; position: relative; height: calc(100vh - 48px); padding: 0; margin: -24px -32px; }
 #view-graph #graph-svg { width: 100%; height: 100%; cursor: grab; display: block; background: #0a0d14; }
+.g3-holder { display: none; position: absolute; inset: 0; background: #0a0d14; }
+.g3-holder .g3-canvas { width: 100%; height: 100%; }
+.g3-holder .g3-msg { position: absolute; top: 16px; left: 16px; color: #94a3b8; font-size: 13px; z-index: 1; }
 #view-graph #graph-svg:active { cursor: grabbing; }
 #view-graph #graph-info { position: absolute; top: 14px; left: 14px; font-size: 12px; color: #475569; pointer-events: none; z-index: 5; }
 #view-graph #graph-tooltip { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1e2130; padding: 6px 14px; border-radius: 6px; font-size: 13px; pointer-events: none; opacity: 0; transition: opacity 0.15s; white-space: nowrap; z-index: 20; }
@@ -601,10 +590,13 @@ HTML_NAV_BUTTONS = [
 ]
 
 
-def _nav_html() -> str:
+def _nav_html(*, ontology: bool = False) -> str:
+    nav_buttons = list(HTML_NAV_BUTTONS)
+    if ontology:
+        nav_buttons.extend([("ontology", "Ontology"), ("relations", "Relations graph")])
     buttons = "\n".join(
         f'      <button data-view="{key}">{label}</button>'
-        for key, label in HTML_NAV_BUTTONS
+        for key, label in nav_buttons
     )
     return f"""<nav id="sidebar">
   <div class="sb-brand"><span class="sb-mark"></span><span class="sb-brand-text">Wiki</span></div>
@@ -619,8 +611,9 @@ def _nav_html() -> str:
 
 HTML_SCRIPT_UTIL = """
 function escHtml(s) {
-  return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+function escAttr(s) { return escHtml(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function sourceLabel(path) {
   const src = (WIKI_DATA.sources || {})[path];
   return src ? src.title : path;
@@ -686,12 +679,13 @@ function daysAgo(dateStr) {
 
 function isArticle(p) { const t = p.type || ''; return t !== 'entity' && t !== 'concept' && t !== 'position'; }
 function statBox(n, label) { return '<div class="stat"><span class="n">' + n + '</span><span class="l">' + label + '</span></div>'; }
+function hasSources(p) { return !!p.source || !!(p.sources || []).length; }
 function provBadge(p) {
-  const c = p.source ? 'prov-source' : 'prov-synth';
-  return '<span class="badge ' + c + '">' + (p.source ? 'source' : 'synthesized') + '</span>';
+  const c = hasSources(p) ? 'prov-source' : 'prov-synth';
+  return '<span class="badge ' + c + '">' + (hasSources(p) ? 'source' : 'synthesized') + '</span>';
 }
-function overdue(p) { return p.stale_after && !p.stale_after_malformed && Date.now() >= Date.parse(p.stale_after); }
-function agoSpan(p) { if (overdue(p)) return '<span class="badge">stale</span>'; const a = daysAgo(p.last_reviewed); return a ? '<span>updated ' + a + '</span>' : ''; }
+function overdue(p) { return !!p.stale_after_malformed || !!p.stale_after && Date.now() >= Date.parse(p.stale_after); }
+function agoSpan(p) { const a = daysAgo(p.last_changed); return (a ? '<span>updated ' + a + '</span>' : '') + (overdue(p) ? '<span class="badge">stale</span>' : ''); }
 
 function renderHome() {
   const root = document.getElementById('view-home');
@@ -902,8 +896,8 @@ function renderPage(path) {
   if (page.last_changed) meta.push('changed ' + escHtml(page.last_changed));
   meta.push(readMin + ' min read');
   const metaHtml = meta.join('<span class="meta-sep">·</span>');
-  const provClass = page.source ? 'prov-source' : 'prov-synth';
-  const provLabel = page.source ? 'source' : 'synthesized';
+  const provClass = hasSources(page) ? 'prov-source' : 'prov-synth';
+  const provLabel = hasSources(page) ? 'source' : 'synthesized';
   const tags = (page.tags || []).map(t => '<span class="badge">#' + escHtml(t) + '</span>').join(' ');
 
   const railLinks = paths => paths.length
@@ -914,14 +908,16 @@ function renderPage(path) {
     : '';
   const pageQs = (WIKI_DATA.open_qs || []).filter(q => q.page === path);
   const qsHtml = pageQs.length ? '<ul class="rail-list rail-qs">' + pageQs.map(q => '<li>' + inlineMd(q.question) + '</li>').join('') + '</ul>' : '';
-  const sourceHtml = page.source
-    ? '<div class="rail-source"><a href="#" data-source="' + page.source + '">' + escHtml(sourceLabel(page.source)) + '</a></div>'
-    : '';
+  const sourceHtml = (page.sources || []).map(source => '<div class="rail-source">' + (source.path
+    ? '<a href="#" data-source="' + escAttr(source.path) + '">' + escHtml(source.title || sourceLabel(source.path)) + '</a>'
+    : /^https?:\\/\\//.test(source.resource)
+      ? '<a href="' + escAttr(source.resource) + '" target="_blank" rel="noopener">' + escHtml(source.title || source.resource) + '</a>'
+      : escHtml(source.title || source.resource)) + '</div>').join('');
   const evidence =
-    railBlock('Source', sourceHtml) +
+    railBlock('Sources', sourceHtml, (page.sources || []).length) +
+    (WIKI_DATA.ontology ? relationsRail(path) : '') +
     railBlock('Trust and freshness', '<p>' + escHtml((page.metadata || {}).trust || 'unverified') + ' · ' + escHtml(page.stale_after_malformed ? 'stale_after is unreadable' : page.stale_after ? (overdue(page) ? 'stale since ' : 'fresh until ') + page.stale_after : '') + '</p>' +
-      ((page.metadata || {}).flags || []).filter(flag => flag !== 'verification_missing').map(flag => '<p>' + escHtml(flag.replaceAll('_', ' ')) + '</p>').join('') +
-      ((page.metadata || {}).sources || []).map(source => '<p>' + escHtml(source.title || sourceLabel((source.resource || '').replace(/^[/]/, ''))) + '</p>').join('')) +
+      ((page.metadata || {}).flags || []).filter(flag => flag !== 'verification_missing').map(flag => '<p>' + escHtml(flag.replaceAll('_', ' ')) + '</p>').join('')) +
     railBlock('Open questions', qsHtml, pageQs.length) +
     railBlock('Grounded in', railLinks(out), out.length) +
     railBlock('Referenced by', railLinks(inc), inc.length);
@@ -1089,8 +1085,8 @@ function renderSearch() {
     if (hits.length === 0) { results.innerHTML = '<p class="muted">No matches.</p>'; return; }
     results.innerHTML = hits.map(h => {
       const page = WIKI_DATA.pages[h.id];
-      const provClass = page && page.source ? 'prov-source' : 'prov-synth';
-      const provLabel = page && page.source ? 'source' : 'synthesized';
+      const provClass = page && hasSources(page) ? 'prov-source' : 'prov-synth';
+      const provLabel = page && hasSources(page) ? 'source' : 'synthesized';
       return '<div class="card" style="cursor:pointer" data-page="' + h.id + '">' +
         '<div class="tcard-title">' + typeDot(page ? page.type : '') +
           '<span>' + escHtml(page?.title || h.title) + '</span> ' +
@@ -1108,9 +1104,136 @@ function renderSearch() {
 
 
 HTML_SCRIPT_GRAPH = """
+// The 3D mode of the Graph and Relations graph views. Its libraries load on first use only, as ES
+// modules from esm.sh. `deps` pins every package that imports three to one three build, so the page
+// has one THREE (jsDelivr's +esm builds pulled in two, three 0.187.0 and 0.186.1).
+const GRAPH3D_DEPS = 'deps=three@0.187.0,three-forcegraph@1.43.6,three-render-objects@1.46.0';
+const GRAPH3D_URLS = {
+  graph: 'https://esm.sh/3d-force-graph@1.80.2?' + GRAPH3D_DEPS,
+  three: 'https://esm.sh/three@0.187.0',
+};
+let _graph3dLibs = null;
+function loadGraph3D() {
+  if (!_graph3dLibs) {
+    _graph3dLibs = Promise.all([import(GRAPH3D_URLS.graph), import(GRAPH3D_URLS.three)])
+      .then(([g, t]) => ({ ForceGraph3D: g.default, THREE: t }))
+      .catch(err => { _graph3dLibs = null; throw err; });
+  }
+  return _graph3dLibs;
+}
+function rgbaOf(hex, a) {
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h, 16);
+  return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+function textSprite3D(THREE, text) {
+  const font = 44, pad = 6, c = document.createElement('canvas'), ctx = c.getContext('2d');
+  ctx.font = font + 'px "IBM Plex Sans", sans-serif';
+  c.width = Math.ceil(ctx.measureText(text).width) + pad * 2; c.height = font + pad * 2;
+  ctx.font = font + 'px "IBM Plex Sans", sans-serif'; ctx.fillStyle = '#cbd5e1'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, pad, c.height / 2);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sprite.scale.set(15 * c.width / c.height, 15, 1);
+  return sprite;
+}
+// spec reads the 2D view's own node and link objects and never moves them; 3D lays out copies.
+//   nodes, links, nodeColour(n), nodeRadius(n), nodeAlpha(n), labelOn(n), labelText(n), nodeTitle(n),
+//   linkColour(l), linkAlpha(l), linkWidth(l), linkTitle(l), arrows(), distance, charge,
+//   onNode(n), onBackground(), onHover(n or null)
+function mountGraph3D(el, spec) {
+  return loadGraph3D().then(({ ForceGraph3D, THREE }) => {
+    const idOf = end => (typeof end === 'object' ? end.id : end);
+    const nodes = spec.nodes.map(n => ({ id: n.id, ref: n }));
+    const links = spec.links.map(l => ({ source: idOf(l.source), target: idOf(l.target), ref: l }));
+    const size = n => spec.nodeRadius(n.ref) * 0.75;
+    const labels = new Map();
+    const paintLabel = (n, s) => { s.visible = spec.labelOn(n.ref); s.material.opacity = spec.nodeAlpha(n.ref); };
+    let fitted = false;
+    const graph = new ForceGraph3D(el, { controlType: 'orbit' })
+      .backgroundColor('#0a0d14')
+      .width(el.clientWidth).height(el.clientHeight)
+      .nodeRelSize(1).nodeResolution(12)
+      .nodeVal(n => Math.pow(size(n), 3))
+      .nodeLabel(n => escHtml(spec.nodeTitle(n.ref)))
+      .nodeThreeObjectExtend(true)
+      .nodeThreeObject(n => {
+        const s = textSprite3D(THREE, spec.labelText(n.ref));
+        s.position.y = -(size(n) + 10);
+        labels.set(n.id, s); paintLabel(n, s);
+        return s;
+      })
+      .linkLabel(l => escHtml(spec.linkTitle(l.ref)))
+      .linkOpacity(0.7)
+      .linkDirectionalArrowRelPos(1)
+      .cooldownTime(6000)
+      .onEngineStop(() => { if (!fitted) { fitted = true; graph.zoomToFit(400, 40); } })
+      .onNodeClick(n => spec.onNode(n.ref))
+      .onBackgroundClick(() => spec.onBackground())
+      .onNodeHover(n => { el.style.cursor = n ? 'pointer' : ''; spec.onHover(n ? n.ref : null); })
+      .graphData({ nodes, links });
+    graph.d3Force('link').distance(spec.distance);
+    graph.d3Force('charge').strength(-spec.charge);
+    // A weak pull to the centre, as the 2D views' x and y forces: unlinked pages otherwise drift away.
+    graph.d3Force('pull', alpha => nodes.forEach(n => {
+      n.vx -= n.x * 0.06 * alpha; n.vy -= n.y * 0.06 * alpha; n.vz -= n.z * 0.06 * alpha;
+    }));
+    new ResizeObserver(() => { if (el.clientWidth) graph.width(el.clientWidth).height(el.clientHeight); }).observe(el);
+    // Stop drawing while the view or the 3D mode is hidden.
+    new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? graph.resumeAnimation() : graph.pauseAnimation())).observe(el);
+    function refresh() {
+      graph.nodeColor(n => rgbaOf(spec.nodeColour(n.ref), spec.nodeAlpha(n.ref)))
+        .nodeVisibility(n => spec.nodeAlpha(n.ref) > 0)
+        .linkColor(l => rgbaOf(spec.linkColour(l.ref), spec.linkAlpha(l.ref)))
+        .linkWidth(l => spec.linkWidth(l.ref) * 0.4)
+        .linkVisibility(l => spec.linkAlpha(l.ref) > 0)
+        .linkDirectionalArrowLength(() => (spec.arrows() ? 6 : 0));
+      nodes.forEach(n => { const s = labels.get(n.id); if (s) paintLabel(n, s); });
+    }
+    function setForces(distance, charge) {
+      graph.d3Force('link').distance(distance);
+      graph.d3Force('charge').strength(-charge);
+      graph.d3ReheatSimulation();
+    }
+    refresh();
+    return { refresh, setForces };
+  });
+}
+// Wires a 3D checkbox: the 3D graph takes the SVG's place, and is built the first time it is shown.
+function attachGraph3D(input, svgNode, root, spec) {
+  const holder = document.createElement('div');
+  holder.className = 'g3-holder';
+  holder.innerHTML = '<div class="g3-msg">Loading 3D…</div><div class="g3-canvas"></div>';
+  root.insertBefore(holder, root.firstChild);
+  let g3 = null, pending = null;
+  let distance = spec.distance, charge = spec.charge;
+  input.addEventListener('change', () => {
+    const on = input.checked;
+    svgNode.style.display = on ? 'none' : '';
+    holder.style.display = on ? 'block' : 'none';
+    if (!on || g3 || pending) return;
+    holder.querySelector('.g3-msg').textContent = 'Loading 3D…';
+    pending = mountGraph3D(holder.querySelector('.g3-canvas'), spec)
+      .then(g => { g3 = g; g3.setForces(distance, charge); g3.refresh(); holder.querySelector('.g3-msg').remove(); })
+      .catch(() => {
+        pending = null;
+        holder.querySelector('.g3-msg').textContent = 'The 3D library did not load from esm.sh. Select 2D to continue, or select 3D again to retry.';
+      });
+  });
+  return {
+    refresh() { if (g3) g3.refresh(); },
+    setForces(nextDistance, nextCharge) {
+      distance = nextDistance; charge = nextCharge;
+      if (g3) g3.setForces(distance, charge);
+    },
+  };
+}
+
 let _graphBuilt = false;
 function renderGraph() {
   const root = document.getElementById('view-graph');
+  if (!window.d3) { root.innerHTML = '<p class="muted">The graph library did not load from d3js.org.</p>'; return; }
   if (!_graphBuilt) {
     const pageCount = Object.keys(WIKI_DATA.pages).length;
     const edgeCount = WIKI_DATA.edges.length;
@@ -1130,6 +1253,7 @@ function renderGraph() {
         '<div id="gp-selected"><div class="gp-section-title">Selected</div><div id="gp-selected-body"></div></div>' +
         '<div id="gp-depth-section"><div class="gp-section-title">Selection depth</div><div class="gp-slider-row"><span>Hops</span><span class="gp-slider-val" id="gp-depth-val">1</span></div><input type="range" id="gp-depth-slider" min="1" max="4" value="1"></div>' +
         '<div class="gp-section"><div class="gp-section-title">Display</div>' +
+          '<div class="gp-toggle-row">3D <label class="gp-toggle"><input type="checkbox" id="gp-toggle-3d"><span class="gp-toggle-track"></span></label></div>' +
           '<div class="gp-toggle-row">All labels <label class="gp-toggle"><input type="checkbox" id="gp-toggle-labels"><span class="gp-toggle-track"></span></label></div>' +
           '<div class="gp-toggle-row">Arrows <label class="gp-toggle"><input type="checkbox" id="gp-toggle-arrows" checked><span class="gp-toggle-track"></span></label></div>' +
         '</div>' +
@@ -1259,6 +1383,7 @@ function initGraph() {
       const next = [];
       frontier.forEach(id => {
         links.forEach(l => {
+          if (!isVisible(l.source) || !isVisible(l.target)) return;
           const s = l.source.id, t = l.target.id;
           if (s === id && !visited.has(t)) { visited.add(t); next.push(t); }
           if (t === id && !visited.has(s)) { visited.add(s); next.push(s); }
@@ -1269,49 +1394,46 @@ function initGraph() {
     return visited;
   }
 
-  function applyFilters() {
-    nodeEl .attr('opacity',       n => isVisible(n) ? 1 : 0)
+  // One look for both the 2D and the 3D graph: what is shown, how strongly, and in which colour.
+  let neighbours = null;  // the selected node's neighbourhood, while a node is selected
+  const touches = l => selected && (l.source.id === selected.id || l.target.id === selected.id);
+  const near = l => neighbours.has(l.source.id) && neighbours.has(l.target.id);
+  const nodeAlpha = n => !isVisible(n) ? 0 : (!selected || neighbours.has(n.id)) ? 1 : 0.1;
+  const linkAlpha = l => {
+    if (!isVisible(l.source) || !isVisible(l.target)) return 0;
+    if (!selected) return 0.6;
+    return touches(l) ? 0.9 : near(l) ? 0.4 : 0.04;
+  };
+  const linkColour = l => !selected ? '#334155' : touches(l) ? '#e2e8f0' : near(l) ? '#64748b' : '#1a2030';
+  const linkWidth = l => !selected ? 1.5 : touches(l) ? 2.5 : 1;
+  const labelAlpha = n => {
+    if (!isVisible(n)) return 0;
+    if (selected && neighbours.has(n.id)) return 1;   // always label the selected neighbourhood
+    if (!(showLabels || autoLabel(n))) return 0;
+    return selected ? 0.06 : 1;
+  };
+
+  function paint() {
+    nodeEl .attr('opacity', nodeAlpha)
            .style('pointer-events', n => isVisible(n) ? null : 'none');
-    labelEl.attr('opacity',       n => isVisible(n) && (showLabels || autoLabel(n)) ? 1 : 0);
-    linkEl .attr('stroke-opacity', l => isVisible(l.source) && isVisible(l.target) ? 0.6 : 0)
-           .attr('stroke', '#334155').attr('stroke-width', 1.5)
-           .attr('marker-end', showArrows ? 'url(#arrow)' : null);
+    labelEl.attr('opacity', labelAlpha);
+    linkEl .attr('stroke', linkColour).attr('stroke-width', linkWidth).attr('stroke-opacity', linkAlpha)
+           .attr('marker-end', l => !showArrows ? null : touches(l) ? 'url(#arrow-hi)' : 'url(#arrow)');
+    graph3d.refresh();
   }
+
+  function applyFilters() { paint(); }
 
   function highlight(d) {
     selected = d;
-    const neighbours = getNeighbours(d.id, depth);
-
-    linkEl
-      .attr('stroke', l => {
-        if (l.source.id === d.id || l.target.id === d.id) return '#e2e8f0';
-        if (neighbours.has(l.source.id) && neighbours.has(l.target.id)) return '#64748b';
-        return '#1a2030';
-      })
-      .attr('stroke-width', l => (l.source.id === d.id || l.target.id === d.id) ? 2.5 : 1)
-      .attr('stroke-opacity', l => {
-        if (!isVisible(l.source) || !isVisible(l.target)) return 0;
-        if (l.source.id === d.id || l.target.id === d.id) return 0.9;
-        if (neighbours.has(l.source.id) && neighbours.has(l.target.id)) return 0.4;
-        return 0.04;
-      })
-      .attr('marker-end', l => {
-        if (!showArrows) return null;
-        return (l.source.id === d.id || l.target.id === d.id) ? 'url(#arrow-hi)' : 'url(#arrow)';
-      });
-
-    nodeEl .attr('opacity', n => { if (!isVisible(n)) return 0; return neighbours.has(n.id) ? 1 : 0.1; });
-    labelEl.attr('opacity', n => {
-      if (!isVisible(n)) return 0;
-      if (neighbours.has(n.id)) return 1;            // always label the selected neighbourhood
-      return (showLabels || autoLabel(n)) ? 0.06 : 0;
-    });
+    neighbours = getNeighbours(d.id, depth);
+    paint();
 
     document.getElementById('gp-depth-section').style.display = 'block';
     const sel = document.getElementById('gp-selected');
     sel.style.display = 'block';
     document.getElementById('gp-selected-body').innerHTML =
-      '<div style="font-size:12px;color:#cbd5e1;margin-bottom:6px">' + d.label + '</div>' +
+      '<div style="font-size:12px;color:#cbd5e1;margin-bottom:6px">' + escHtml(d.label) + '</div>' +
       '<a href="#" id="gp-open-page">Open page →</a>';
     document.getElementById('gp-open-page').addEventListener('click', e => {
       e.preventDefault();
@@ -1321,14 +1443,16 @@ function initGraph() {
 
   function reset() {
     selected = null;
+    neighbours = null;
     document.getElementById('gp-depth-section').style.display = 'none';
     document.getElementById('gp-selected').style.display = 'none';
     applyFilters();
   }
 
+  const toggleSelect = d => (selected && selected.id === d.id ? reset() : highlight(d));
   nodeEl.on('click', (e, d) => {
     e.stopPropagation();
-    selected && selected.id === d.id ? reset() : highlight(d);
+    toggleSelect(d);
   });
 
   let wasPanning = false;
@@ -1337,6 +1461,22 @@ function initGraph() {
   svgEl.on('click', () => { if (!wasPanning) reset(); });
 
   const tip = document.getElementById('graph-tooltip');
+  const graph3d = attachGraph3D(document.getElementById('gp-toggle-3d'), svgEl.node(), document.getElementById('view-graph'), {
+    nodes, links,
+    nodeColour: n => n.orphan ? '#f87171' : colour[n.type] || '#94a3b8',
+    nodeRadius, nodeAlpha,
+    labelOn: n => labelAlpha(n) >= 1,
+    labelText: n => n.label.length > 35 ? n.label.slice(0, 33) + '…' : n.label,
+    nodeTitle: n => n.label,
+    linkColour, linkAlpha, linkWidth,
+    linkTitle: l => l.source.label + ' → ' + l.target.label,
+    arrows: () => showArrows,
+    distance: +document.getElementById('gp-link-dist').value,
+    charge: +document.getElementById('gp-charge-str').value,
+    onNode: toggleSelect,
+    onBackground: () => reset(),
+    onHover: n => { tip.textContent = n ? n.file : ''; tip.style.opacity = n ? 1 : 0; },
+  });
   nodeEl.on('mouseover', (e, d) => { tip.textContent = d.file; tip.style.opacity = 1; })
         .on('mouseout',  ()     => { tip.style.opacity = 0; });
 
@@ -1404,7 +1544,7 @@ function initGraph() {
 
   document.getElementById('gp-toggle-arrows').addEventListener('change', e => {
     showArrows = e.target.checked;
-    linkEl.attr('marker-end', showArrows ? 'url(#arrow)' : null);
+    paint();
     sim.on('tick')();
   });
 
@@ -1418,12 +1558,14 @@ function initGraph() {
     document.getElementById('gp-dist-val').textContent = e.target.value;
     sim.force('link').distance(+e.target.value);
     sim.alpha(0.3).restart();
+    graph3d.setForces(+e.target.value, +document.getElementById('gp-charge-str').value);
   });
 
   document.getElementById('gp-charge-str').addEventListener('input', e => {
     document.getElementById('gp-charge-val').textContent = e.target.value;
     sim.force('charge').strength(-e.target.value);
     sim.alpha(0.3).restart();
+    graph3d.setForces(+document.getElementById('gp-link-dist').value, +e.target.value);
   });
 
   document.getElementById('graph-panel-toggle').addEventListener('click', () => {
@@ -1612,10 +1754,305 @@ function showView(name) {
   if (name === 'open-qs' && window.renderOpenQs) window.renderOpenQs();
   if (name === 'entities' && window.renderEntities) window.renderEntities();
   if (name === 'sources' && window.renderSources) window.renderSources();
+  if (name === 'ontology' && window.renderOntology) window.renderOntology();
+  if (name === 'relations' && window.renderRelationsGraph) window.renderRelationsGraph();
 }
 buttons.forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
 showView('home');
 """
+
+
+ONTOLOGY_CSS = """
+.rel-list { list-style: none; margin: 0; padding: 0; }
+.rel-list li { margin: 0 0 6px; line-height: 1.35; }
+.rel-pred { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #a5b4fc; margin-right: 6px; }
+.rel-note { display: block; color: #94a3b8; font-size: 12px; }
+.rel-class { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #c4b5fd; }
+.ont-table td, .ont-table th { padding: 6px 10px; vertical-align: top; text-align: left; }
+.ont-table code { color: #a5b4fc; }
+.ont-tree ul { list-style: none; margin: 0 0 0 18px; padding: 0; }
+.ont-tree li { margin: 3px 0; }
+.ont-stat { display: inline-block; margin: 0 18px 10px 0; }
+.ont-stat b { display: block; font-size: 22px; color: #e2e8f0; }
+#view-relations.active { display: block; position: relative; height: calc(100vh - 48px); padding: 0; margin: -24px -32px; }
+#relg-svg { width: 100%; height: 100%; display: block; background: #0a0d14; cursor: grab; }
+#relg-panel { position: absolute; right: 0; top: 0; height: 100%; width: 220px; overflow-y: auto; padding: 16px 14px; background: #0a0d14; border-left: 1px solid #1a2030; z-index: 2; }
+.relg-key { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; margin: 3px 0; cursor: pointer; }
+.relg-rel { margin: 0 0 7px; font-size: 12px; line-height: 1.35; }
+.relg-rel a { color: #cbd5e1; }
+.relg-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+"""
+
+ONTOLOGY_SCRIPT = """
+function relationsRail(path) {
+  const info = (WIKI_DATA.ontology && WIKI_DATA.ontology.pages[path]) || null;
+  if (!info) return '';
+  const rels = info.relations || [];
+  const items = rels.map(r =>
+    '<li><span class="rel-pred">' + escHtml(r.predicate) + '</span>' +
+    '<a href="#" data-page="' + escAttr(r.page) + '">' + escHtml(r.title) + '</a>' +
+    (r.note ? '<span class="rel-note">' + escHtml(r.note) + '</span>' : '') + '</li>').join('');
+  const cls = '<div class="rel-class">' + escHtml((info.class_path || []).slice().reverse().join(' › ')) + '</div>';
+  const aliases = (info.aliases || []).length ? '<div class="rel-note">also: ' + info.aliases.map(escHtml).join(', ') + '</div>' : '';
+  return '<div class="rail-block"><div class="rail-block-title">Is a</div>' + cls + aliases + '</div>' +
+    (rels.length ? '<div class="rail-block"><div class="rail-block-title">Relations <span class="conn-count">' + rels.length +
+      '</span></div><ul class="rel-list">' + items + '</ul></div>' : '');
+}
+
+function renderOntology() {
+  const root = document.getElementById('view-ontology');
+  const ont = WIKI_DATA.ontology;
+  const cov = ont.coverage;
+  const byClass = cov.by_class || {};
+  const byPred = cov.by_predicate || {};
+  const children = {};
+  ont.classes.forEach(c => { (children[c.parent || ''] = children[c.parent || ''] || []).push(c); });
+  const tree = parent => (children[parent] || []).length
+    ? '<ul>' + children[parent].map(c => '<li><span class="rel-class">' + escHtml(c.id) + '</span> ' +
+        '<span class="muted">(' + (byClass[c.id] || 0) + ')</span> ' +
+        '<span class="muted">' + escHtml(c.description) + '</span>' + tree(c.id) + '</li>').join('') + '</ul>'
+    : '';
+  const preds = ont.predicates.map(p =>
+    '<tr><td><code>' + escHtml(p.id) + '</code>' + (p.symmetric ? '' : '<br><span class="muted">⇄ ' + escHtml(p.inverse || '') + '</span>') + '</td>' +
+    '<td>' + escHtml((p.domain || []).join(', ') || 'any') + ' → ' + escHtml((p.range || []).join(', ') || 'any') +
+      (p.cardinality === 'one' ? ' <span class="badge">one</span>' : '') + '</td>' +
+    '<td class="muted">' + escHtml(p.description) + '</td>' +
+    '<td style="white-space:nowrap">' + (byPred[p.id] || 0) + '</td></tr>').join('');
+  const statements = (ont.statements || []).map(s =>
+    '<tr><td><a href="#" data-page="' + escAttr(s.subject) + '">' + escHtml((WIKI_DATA.pages[s.subject] || {}).title || s.subject) + '</a></td>' +
+    '<td><code>' + escHtml(s.predicate) + '</code></td>' +
+    '<td><a href="#" data-page="' + escAttr(s.object) + '">' + escHtml((WIKI_DATA.pages[s.object] || {}).title || s.object) + '</a></td>' +
+    '<td class="muted">' + escHtml(s.note || '') + '</td></tr>').join('');
+  const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+  const stats = [
+    ['statements', cov.statements], ['pages stating one', cov.pages_stating_relations + ' / ' + cov.pages],
+    ['links still untyped', pct(cov.untyped_link_share)], ['fell back to related_to', pct(cov.fallback_share)],
+    ['pages with no specific class', cov.pages_with_generic_class || 0]
+  ].map(([k, v]) => '<span class="ont-stat"><b>' + escHtml(String(v)) + '</b>' + escHtml(k) + '</span>').join('');
+  const groups = (cov.fallback_groups || []).map(g =>
+    '<tr><td>' + escHtml(g.classes.join(' ↔ ')) + '</td><td style="white-space:nowrap">' + g.count + '</td>' +
+    '<td class="muted">' + escHtml((g.notes || []).join(' · ')) + '</td></tr>').join('');
+  root.innerHTML = viewHeader('Ontology', 'What the pages are about, and the typed relations between them.', cov.statements) +
+    '<div>' + stats + '</div>' +
+    (groups ? '<h3>related_to by class pair</h3><p class="muted">A pair that keeps growing with the same reason in its notes is a missing predicate.</p>' +
+      '<table class="ont-table"><thead><tr><th>Classes</th><th>Count</th><th>Notes</th></tr></thead><tbody>' + groups + '</tbody></table>' : '') +
+    '<h3>Classes</h3><div class="ont-tree">' + tree('') + '</div>' +
+    '<h3>Predicates</h3><table class="ont-table"><thead><tr><th>Predicate</th><th>Domain → range</th><th>Meaning</th><th>Used</th></tr></thead><tbody>' + preds + '</tbody></table>' +
+    '<h3>Statements</h3>' + (statements ? '<table class="ont-table"><tbody>' + statements + '</tbody></table>' : '<p class="muted">No typed relations yet.</p>');
+  root.querySelectorAll('a[data-page]').forEach(a => {
+    a.addEventListener('click', e => { e.preventDefault(); window.openPage(a.dataset.page); });
+  });
+}
+window.renderOntology = renderOntology;
+
+// The relations graph: only the typed statements, nodes coloured by class, edges by predicate.
+// The Graph view stays the graph of every body link; this one is the ontology's.
+let _relGraphBuilt = false;
+function renderRelationsGraph() {
+  if (_relGraphBuilt) return;
+  if (!window.d3) { document.getElementById('view-relations').innerHTML = '<p class="muted">The graph library did not load from d3js.org.</p>'; return; }
+  _relGraphBuilt = true;
+  const ont = WIKI_DATA.ontology;
+  const root = document.getElementById('view-relations');
+  const statements = ont.statements || [];
+  if (!statements.length) { root.innerHTML = '<p class="muted" style="padding:24px">No typed relations yet.</p>'; return; }
+  const palette = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#22d3ee', '#fb7185', '#a3e635', '#f97316', '#e879f9', '#2dd4bf', '#94a3b8'];
+  const preds = [...new Set(statements.map(s => s.predicate))].sort();
+  const predColour = Object.fromEntries(preds.map((p, i) => [p, palette[i % palette.length]]));
+  const classOf = p => ((ont.pages[p] || {}).page_class) || 'thing';
+  const classes = [...new Set(Object.keys(ont.pages).map(classOf))].sort();
+  const classColour = Object.fromEntries(classes.map((c, i) => [c, palette[(i + 3) % palette.length]]));
+  const used = [...new Set(statements.flatMap(s => [s.subject, s.object]))].sort();
+  const nodes = used.map(p => ({ id: p, label: (WIKI_DATA.pages[p] || {}).title || p, cls: classOf(p) }));
+  const links = statements.map(s => ({ source: s.subject, target: s.object, predicate: s.predicate, note: s.note || '' }));
+  const deg = {};
+  links.forEach(l => { deg[l.source] = (deg[l.source] || 0) + 1; deg[l.target] = (deg[l.target] || 0) + 1; });
+  const radius = d => 6 + Math.sqrt(deg[d.id] || 0) * 2.5;
+
+  const key = (items, colourOf, name) => items.map(i =>
+    '<label class="relg-key"><input type="checkbox" data-' + name + '="' + escAttr(i) + '" checked>' +
+    '<span class="relg-swatch" style="background:' + colourOf[i] + '"></span>' + escHtml(i) + '</label>').join('');
+  root.innerHTML = '<svg id="relg-svg"></svg>' +
+    '<div id="relg-panel"><label class="relg-key" style="margin-bottom:12px"><input type="checkbox" id="relg-3d">3D</label>' +
+    '<div class="rail-block-title">Predicates</div>' + key(preds, predColour, 'pred') +
+    '<div class="rail-block-title" style="margin-top:14px">Classes</div>' + key(classes.filter(c => nodes.some(n => n.cls === c)), classColour, 'cls') +
+    '<div id="relg-selected" style="display:none;margin-top:14px"><div class="rail-block-title">Selected</div><div id="relg-selected-body"></div>' +
+    '<div class="relg-key" style="margin-top:8px">Hops <input type="range" id="relg-depth" min="1" max="4" value="1" style="flex:1"><span id="relg-depth-val">1</span></div></div>' +
+    '<div id="relg-hover" class="muted" style="margin-top:14px;font-size:12px"></div></div>';
+
+  const svg = d3.select('#relg-svg');
+  const box = svg.node().getBoundingClientRect();
+  const canvas = svg.append('g');
+  const zoom = d3.zoom().scaleExtent([0.1, 5]).on('zoom', e => canvas.attr('transform', e.transform));
+  svg.call(zoom);
+  const defs = svg.append('defs');
+  preds.forEach(p => defs.append('marker').attr('id', 'relg-arrow-' + p).attr('viewBox', '0 -4 8 8')
+    .attr('refX', 8).attr('markerWidth', 6).attr('markerHeight', 6).attr('orient', 'auto')
+    .append('path').attr('d', 'M0,-4L8,0L0,4').attr('fill', predColour[p]));
+
+  const sim = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(links).id(d => d.id).distance(110))
+    .force('charge', d3.forceManyBody().strength(-380))
+    .force('center', d3.forceCenter((box.width - 220) / 2, box.height / 2))
+    .force('x', d3.forceX((box.width - 220) / 2).strength(0.06))
+    .force('y', d3.forceY(box.height / 2).strength(0.06))
+    .force('collision', d3.forceCollide().radius(d => radius(d) + 8));
+  sim.on('end.fit', () => {
+    const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+    const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 40;
+    const k = Math.min((box.width - 220) / (x1 - x0), box.height / (y1 - y0), 1);
+    svg.transition().duration(400).call(zoom.transform,
+      d3.zoomIdentity.translate((box.width - 220) / 2 - k * (x0 + x1) / 2, box.height / 2 - k * (y0 + y1) / 2).scale(k));
+  });
+  const linkEl = canvas.append('g').selectAll('line').data(links).join('line')
+    .attr('stroke', l => predColour[l.predicate]).attr('stroke-width', 1.8).attr('stroke-opacity', 0.75)
+    .attr('marker-end', l => 'url(#relg-arrow-' + l.predicate + ')');
+  linkEl.append('title').text(l => l.predicate + (l.note ? ' — ' + l.note : ''));
+  const nodeEl = canvas.append('g').selectAll('circle').data(nodes).join('circle')
+    .attr('r', radius).attr('fill', d => classColour[d.cls]).style('cursor', 'pointer')
+    .call(d3.drag()
+      .on('start', (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+      .on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; })
+      .on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+  nodeEl.append('title').text(d => d.label + ' (' + d.cls + ')');
+  const labelEl = canvas.append('g').selectAll('text').data(nodes).join('text')
+    .text(d => d.label.length > 32 ? d.label.slice(0, 30) + '…' : d.label)
+    .attr('font-size', 10).attr('fill', '#cbd5e1').attr('text-anchor', 'middle')
+    .attr('dy', d => radius(d) + 12).style('pointer-events', 'none');
+
+  const hover = document.getElementById('relg-hover');
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  let selected = null, depth = 1, panning = false;
+  const onPred = () => new Set([...root.querySelectorAll('input[data-pred]:checked')].map(i => i.dataset.pred));
+  const onCls = () => new Set([...root.querySelectorAll('input[data-cls]:checked')].map(i => i.dataset.cls));
+  const shown = (l, P, C) => P.has(l.predicate) && C.has(l.source.cls) && C.has(l.target.cls);
+
+  function neighbourhood(id, P, C) {
+    const seen = new Set([id]); let frontier = [id];
+    for (let i = 0; i < depth; i++) {
+      const next = [];
+      links.forEach(l => {
+        if (!shown(l, P, C)) return;
+        const s = l.source.id, t = l.target.id;
+        if (frontier.includes(s) && !seen.has(t)) { seen.add(t); next.push(t); }
+        if (frontier.includes(t) && !seen.has(s)) { seen.add(s); next.push(s); }
+      });
+      frontier = next;
+    }
+    return seen;
+  }
+
+  // One look for both the 2D and the 3D graph. applyFilter recomputes the sets the look reads.
+  let P = onPred(), C = onCls(), live = new Set(), near = new Set();
+  const touches = l => selected && (l.source.id === selected.id || l.target.id === selected.id);
+  const nodeAlpha = d => selected ? (near.has(d.id) ? 1 : 0.08) : (live.has(d.id) ? 1 : 0.06);
+  const labelOn = d => (selected ? near : live).has(d.id);
+  const linkAlpha = l => !shown(l, P, C) ? 0 : !selected || touches(l) ? 1 : (near.has(l.source.id) && near.has(l.target.id)) ? 0.5 : 0.04;
+  const linkWidth = l => !selected ? 1.8 : touches(l) ? 2.8 : 1.5;
+
+  function applyFilter() {
+    P = onPred(); C = onCls();
+    live = new Set(links.filter(l => shown(l, P, C)).flatMap(l => [l.source.id, l.target.id]));
+    near = selected ? neighbourhood(selected.id, P, C) : new Set();
+    linkEl.attr('opacity', linkAlpha).attr('stroke-width', linkWidth);
+    nodeEl.attr('opacity', nodeAlpha);
+    labelEl.attr('opacity', d => labelOn(d) ? 1 : 0);
+    graph3d.refresh();
+  }
+
+  function select(d) {
+    selected = d;
+    P = onPred(); C = onCls();
+    const mine = links.filter(l => shown(l, P, C) && (l.source.id === d.id || l.target.id === d.id));
+    const row = l => {
+      const out = l.source.id === d.id, other = out ? l.target : l.source;
+      return '<div class="relg-rel"><span class="rel-pred" style="color:' + predColour[l.predicate] + '">' +
+        (out ? escHtml(l.predicate) + ' →' : '← ' + escHtml(l.predicate)) + '</span>' +
+        '<a href="#" data-relg="' + escAttr(other.id) + '">' + escHtml(other.label) + '</a>' +
+        (l.note ? '<span class="rel-note">' + escHtml(l.note) + '</span>' : '') + '</div>';
+    };
+    document.getElementById('relg-selected').style.display = 'block';
+    document.getElementById('relg-selected-body').innerHTML =
+      '<div style="font-size:13px;color:#e2e8f0">' + escHtml(d.label) + '</div>' +
+      '<div class="rel-class" style="margin-bottom:8px">' + escHtml(d.cls) + '</div>' +
+      (mine.map(row).join('') || '<div class="muted">No relations shown by the current filter.</div>') +
+      '<a href="#" id="relg-open" style="display:block;margin-top:10px">Open page →</a>';
+    root.querySelectorAll('[data-relg]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); select(byId[a.dataset.relg]); }));
+    document.getElementById('relg-open').addEventListener('click', e => { e.preventDefault(); window.openPage(d.id); });
+    applyFilter();
+  }
+
+  function reset() {
+    selected = null;
+    document.getElementById('relg-selected').style.display = 'none';
+    applyFilter();
+  }
+
+  const toggleSelect = d => (selected && selected.id === d.id ? reset() : select(d));
+  const graph3d = attachGraph3D(document.getElementById('relg-3d'), svg.node(), root, {
+    nodes, links,
+    nodeColour: d => classColour[d.cls], nodeRadius: radius, nodeAlpha, labelOn,
+    labelText: d => d.label.length > 32 ? d.label.slice(0, 30) + '…' : d.label,
+    nodeTitle: d => d.label + ' (' + d.cls + ')',
+    linkColour: l => predColour[l.predicate], linkAlpha, linkWidth,
+    linkTitle: l => l.source.label + ' ' + l.predicate + ' ' + l.target.label + (l.note ? ' — ' + l.note : ''),
+    arrows: () => true,
+    distance: 110, charge: 380,
+    onNode: toggleSelect,
+    onBackground: () => reset(),
+    onHover: d => { hover.textContent = d ? d.label + ' (' + d.cls + ')' : ''; },
+  });
+  nodeEl.on('click', (e, d) => { e.stopPropagation(); toggleSelect(d); })
+    .on('mouseover', (e, d) => { hover.textContent = d.label + ' (' + d.cls + ')'; })
+    .on('mouseout', () => { hover.textContent = ''; });
+  zoom.on('start.track', () => { panning = false; }).on('zoom.track', () => { panning = true; });
+  svg.on('click', () => { if (!panning) reset(); });
+  document.getElementById('relg-depth').addEventListener('input', e => {
+    depth = +e.target.value; document.getElementById('relg-depth-val').textContent = depth; applyFilter();
+  });
+  root.querySelectorAll('#relg-panel input[data-pred], #relg-panel input[data-cls]').forEach(i => i.addEventListener('change', () => selected ? select(selected) : applyFilter()));
+  applyFilter();
+  sim.on('tick', () => {
+    linkEl.each(function (l) {
+      const dx = l.target.x - l.source.x, dy = l.target.y - l.source.y, dist = Math.hypot(dx, dy) || 1;
+      const r = radius(l.target) + 3;
+      d3.select(this).attr('x1', l.source.x).attr('y1', l.source.y)
+        .attr('x2', l.target.x - dx / dist * r).attr('y2', l.target.y - dy / dist * r);
+    });
+    nodeEl.attr('cx', d => d.x).attr('cy', d => d.y);
+    labelEl.attr('x', d => d.x).attr('y', d => d.y);
+  });
+}
+window.renderRelationsGraph = renderRelationsGraph;
+"""
+
+
+def ontology_data(wiki_root: Path) -> dict | None:
+    """Return reader data for a valid local ontology."""
+    model = Ontology(wiki_root)
+    if not model.enabled or model.problems:
+        return None
+    return {
+        "description": model.description,
+        "classes": list(model.classes.values()),
+        "predicates": list(model.predicates.values()),
+        "coverage": model.coverage(),
+        "statements": model.statements,
+        "pages": model.records,
+    }
+
+
+def reader_sources(frontmatter: dict, path: str, sources: dict) -> list[dict]:
+    raw = frontmatter.get("sources")
+    rows = raw if isinstance(raw, list) else []
+    if not rows and isinstance(frontmatter.get("source"), str):
+        rows = [{"resource": frontmatter["source"]}]
+    return [
+        {"resource": row["resource"], "title": row.get("title") or "",
+         "path": resolve_link(row["resource"], path, sources)}
+        for row in rows
+        if isinstance(row, dict) and isinstance(row.get("resource"), str) and row["resource"].strip()
+    ]
 
 
 def render_html(
@@ -1626,6 +2063,7 @@ def render_html(
     open_qs: list,
     search_docs: list,
     sources: dict | None = None,
+    ontology: dict | None = None,
 ) -> str:
     sources = sources or {}
     data = {
@@ -1644,6 +2082,7 @@ def render_html(
                 "stale_after_malformed": "stale_after" in p["fm"] and _instant(p["fm"]["stale_after"]) is None,
                 "last_reviewed": str(p["fm"].get("last_reviewed") or ""),
                 "source": p["fm"].get("source") or "",
+                "sources": reader_sources(p["fm"], path, sources),
                 "summary": p["fm"].get("description") or "",
                 "rendered_html": p["rendered_html"],
             }
@@ -1665,10 +2104,16 @@ def render_html(
         "open_qs": list(open_qs),
         "search": list(search_docs),
     }
+    if ontology is not None:
+        data["ontology"] = ontology
     data_json = json.dumps(data, ensure_ascii=False).translate({ord(c): f"\\u{ord(c):04x}" for c in "<>&\u2028\u2029"})
 
     view_ids = ["home", "positions", "page", "search", "graph", "risks", "recent", "open-qs", "entities", "sources"]
+    if ontology is not None:
+        view_ids.extend(["ontology", "relations"])
     view_divs = "\n".join(f'    <section class="view" id="view-{vid}"></section>' for vid in view_ids)
+    ontology_css = ONTOLOGY_CSS if ontology is not None else ""
+    ontology_script = ONTOLOGY_SCRIPT if ontology is not None else ""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1681,11 +2126,11 @@ def render_html(
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/minisearch@6/dist/umd/index.min.js"></script>
 <script src="https://d3js.org/d3.v7.min.js"></script>
-<style>{HTML_HEAD_CSS}</style>
+<style>{HTML_HEAD_CSS}{ontology_css}</style>
 </head>
 <body>
 <div id="layout">
-{_nav_html()}
+{_nav_html(ontology=ontology is not None)}
   <main id="main">
 {view_divs}
   </main>
@@ -1706,6 +2151,7 @@ window.WIKI_DATA = {data_json};
 {HTML_SCRIPT_SOURCES}
 {HTML_SCRIPT_POSITIONS}
 {HTML_SCRIPT_SIDEBAR_PAGES}
+{ontology_script}
 {HTML_SCRIPT_VIEW_SWITCH}
 buildSidebarPages();
 renderHome();
@@ -1716,6 +2162,7 @@ renderHome();
 
 
 def run(wiki_root: Path, output_path: Path) -> None:
+    require_version(wiki_root)
     sources = collect_sources(wiki_root)
     pages = collect_pages(wiki_root, sources)
     sources = collect_sources(wiki_root, pages)
@@ -1724,7 +2171,7 @@ def run(wiki_root: Path, output_path: Path) -> None:
     risks = extract_risks(pages)
     open_qs = extract_open_qs(pages)
     search_docs = build_search_index(pages)
-    html = render_html(pages, edges, log, risks, open_qs, search_docs, sources)
+    html = render_html(pages, edges, log, risks, open_qs, search_docs, sources, ontology_data(wiki_root))
     output_path.write_text(html, encoding="utf-8")
 
 

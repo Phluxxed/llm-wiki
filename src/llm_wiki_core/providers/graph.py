@@ -3,10 +3,11 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import replace
 
+from .. import fields
 from ..graph import BODY_LINK_RE, Edge, collect_typed_edges, resolve_link
 from ..state import normalize_knowledge_state
 from .base import CandidateEvidence, ProviderContext
-from .utils import page_matches_question, question_terms, title_matches_question
+from .utils import page_matches_question, page_source, question_terms, title_matches_question
 
 
 class GraphProvider:
@@ -143,7 +144,7 @@ def _edge_candidate(
             raw_links = BODY_LINK_RE.findall(line)
             for raw in raw_links:
                 if resolve_link(raw, edge.source, context.pages) == edge.target:
-                    state = normalize_knowledge_state(page.frontmatter)
+                    state = normalize_knowledge_state(page.frontmatter, field_name=context.config.state.field)
                     linked_seed_targets = {
                         target
                         for target in (
@@ -185,7 +186,7 @@ def _edge_candidate(
                         provider="graph",
                         route="connecting_path",
                         page=edge.source,
-                        source=str(page.frontmatter.get("source") or "") or None,
+                        source=page_source(page),
                         locator={"section": None, "start_line": line_number, "end_line": line_number},
                         content=line.strip(),
                         roles=("bridge",),
@@ -198,7 +199,7 @@ def _edge_candidate(
 
     is_relation = edge.type.startswith("relation:")
     target_page = context.pages[edge.source if is_relation else edge.target]
-    state = normalize_knowledge_state(target_page.frontmatter)
+    state = normalize_knowledge_state(target_page.frontmatter, field_name=context.config.state.field)
     bridge_signals = (
         (
             "explicit_seed_bridge",
@@ -215,7 +216,7 @@ def _edge_candidate(
         route="connecting_path",
         page=target_page.path,
         source=None,
-        locator={"field": "x-llmwiki-relations" if is_relation else "mentioned_in"},
+        locator={"field": "x-llmwiki-relations" if is_relation else fields.MENTIONED_IN},
         content=f"{edge.type}: {edge.target}" if is_relation else f"mentioned_in: {edge.source}",
         roles=("bridge",),
         selection_signals=bridge_signals,

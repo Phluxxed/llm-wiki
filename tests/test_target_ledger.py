@@ -11,8 +11,8 @@ from unittest.mock import patch
 from mcp import Client
 from mcp.types import ElicitResult
 from llm_wiki_core import ledger
-from llm_wiki_core.contracts import ContractError
-from llm_wiki_core.writes import write, workspace
+from llm_wiki_core.contracts import ContractError, WorkspaceIdentity
+from llm_wiki_core.writes import WriteScope, write, workspace
 from llm_wiki_mcp.mcp_server import create_server
 from llm_wiki_mcp.registry import register_wiki
 from tests.test_target_writes import setup_wiki
@@ -64,6 +64,16 @@ class LedgerTest(unittest.TestCase):
                    "--writer",self.writer,"--target",self.target,"--reason","test"]
         result = subprocess.run(command, input="", capture_output=True, text=True)
         self.assertEqual(json.loads(result.stderr)["error"]["code"], "NEEDS_TERMINAL")
+
+    def test_broken_ledger_keeps_project_ownership(self):
+        self.event("grant")
+        ledger_head = self.root / ".llm-wiki/write-ledger.head"
+        ledger_head.write_text("{}")
+        self.assertEqual(ledger.read(self.root)["status"], "broken")
+        owner = WriteScope(self.root.resolve(), WorkspaceIdentity("other"))
+        visitor = WriteScope(self.root.resolve(), workspace())
+        self.assertIn(self.page, owner.describe()["may_edit"])
+        self.assertNotIn(self.page, visitor.describe()["may_edit"])
 
     def test_legacy_and_modern_dialog(self):
         async def run(mode):

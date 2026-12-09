@@ -49,9 +49,9 @@ class TemporalContextTest(unittest.TestCase):
              state="current", source="sources/mode.md", evidence=()):
         fm = base_fm(title=Path(path).stem.title(), type="concept", source=source, evidence=list(evidence))
         if state is not None:
-            fm["knowledge_state"] = state
+            fm["x-llmwiki-knowledge_state"] = state
         if revisions is not None:
-            fm["temporal_claim_revisions"] = [r.to_dict() if hasattr(r, "to_dict") else r for r in revisions]
+            fm["x-llmwiki-temporal_claim_revisions"] = [r.to_dict() if hasattr(r, "to_dict") else r for r in revisions]
         write_md(self.root / path, fm, body)
         return fm
 

@@ -12,13 +12,13 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from llm_wiki_core.compiler import compile_context
 from llm_wiki_core.contracts import CompileRequest
-from tests.wiki_fixture import base_fm, write_md
+from tests.wiki_fixture import base_fm, declare_okf, write_md
 
 
 class GraphProviderTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = declare_okf(Path(self._tmp.name))
         (self.root / ".llm-wiki.toml").write_text(
             'schema_version = "1"\n'
             'runtime_contract = "3"\n'
@@ -139,7 +139,7 @@ class GraphProviderTest(unittest.TestCase):
         write_md(
             self.root / "projects" / "brain.md",
             base_fm(title="Brain", knowledge_state="current", status="stable",
-                    verified={"by": "human:vik", "at": "2026-01-01T00:00:00Z"}),
+                    verified=[{"by": "human:vik", "at": "2026-06-24T00:00:00Z"}]),
             "Brain uses the [shared runtime](../concepts/runtime.md).",
         )
         write_md(

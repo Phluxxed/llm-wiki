@@ -9,10 +9,11 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import Any, Mapping, Sequence
 
+from . import fields
 from .config import ContentConfig, inspect_wiki_config
 from .doctor import inspect_runtime
 from .documents import WikiPage, collect_pages, safe_source_path
-from .okf import has_metadata, interpret_metadata, local_source_refs
+from .okf import has_metadata, interpret_metadata, last_changed, local_source_refs, page_sources
 from .state import normalize_knowledge_state
 from .temporal import TemporalFactCandidate, _build_temporal_candidate_packet
 
@@ -168,11 +169,12 @@ def build_maintenance_packet(
             )
         )
 
+    state_field = config_inspection.config.state.field if config_inspection.config is not None else fields.KNOWLEDGE_STATE
     for path, page in pages.items():
-        state = normalize_knowledge_state(page.frontmatter)
+        state = normalize_knowledge_state(page.frontmatter, field_name=state_field)
         if state.normalized == "current":
             metadata = interpret_metadata(page.frontmatter, as_of=evaluation_time) if has_metadata(page.frontmatter) else None
-            reviewed = _as_date(page.frontmatter.get("last_reviewed"))
+            reviewed = _as_date(last_changed(page.frontmatter))
             if metadata is not None and metadata["freshness"] == "stale":
                 candidates.append(
                     _candidate(
@@ -195,7 +197,8 @@ def build_maintenance_packet(
                             evidence=[
                                 _field_evidence(
                                     page,
-                                    "last_reviewed",
+                                    "generated",
+                                    content=f"generated.at: {last_changed(page.frontmatter)}",
                                     derived_flags=[f"review_age_days:{age}"],
                                 )
                             ],
@@ -226,7 +229,7 @@ def build_maintenance_packet(
                     page=path,
                     diagnostic="Page is marked superseded without a replacement reference",
                     review_question="Which page, if any, supersedes this record?",
-                    evidence=[_field_evidence(page, "knowledge_state")],
+                    evidence=[_field_evidence(page, state_field)],
                 )
             )
         if state.normalized == "contradicted":
@@ -236,7 +239,7 @@ def build_maintenance_packet(
                     page=path,
                     diagnostic="Page is explicitly marked contradicted",
                     review_question="Is the conflicting evidence linked and is the current position clear?",
-                    evidence=[_field_evidence(page, "knowledge_state")],
+                    evidence=[_field_evidence(page, state_field)],
                 )
             )
         candidates.extend(_source_gap_candidates(root, page, content))
@@ -277,23 +280,14 @@ def build_maintenance_packet(
 
 def _source_gap_candidates(root: Path, page: WikiPage, content: ContentConfig) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
-    fields: list[tuple[str, str]] = []
-    source = page.frontmatter.get("source")
-    if source:
-        fields.append(("source", str(source)))
-    evidence = page.frontmatter.get("evidence")
-    if isinstance(evidence, list):
-        fields.extend(("evidence", str(value)) for value in evidence if value)
-    elif evidence:
-        fields.append(("evidence", str(evidence)))
-    existing_refs = {reference for _, reference in fields}
-    fields.extend(
+    fields = [
         ("sources", reference)
         for reference in local_source_refs(
-            page.frontmatter, source_directory=content.source_directory, page_path=page.path,
+            page.frontmatter, source_directory=content.source_directory,
+            page_path=page.path, wiki_root=root,
+            include_legacy=False, include_invalid=True,
         )
-        if reference not in existing_refs
-    )
+    ]
 
     for field, reference in fields:
         resolved = safe_source_path(root, reference, source_directory=content.source_directory)
@@ -411,12 +405,13 @@ def _field_evidence(
     derived_flags: list[str] | None = None,
 ) -> dict[str, Any]:
     value = page.frontmatter.get(field)
+    sources = page_sources(page.frontmatter)
     return {
         "page": page.path,
-        "source": str(page.frontmatter.get("source") or "") or None,
+        "source": sources[0] if sources else None,
         "locator": {"field": field, "line": _frontmatter_line(page.text, field)},
         "content": content if content is not None else f"{field}: {_render_value(value)}",
-        "authored_state": normalize_knowledge_state(page.frontmatter).normalized,
+        "authored_state": normalize_knowledge_state(page.frontmatter, field_name=fields.KNOWLEDGE_STATE).normalized,
         "derived_flags": list(derived_flags or []),
     }
 

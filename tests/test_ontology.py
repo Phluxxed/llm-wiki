@@ -6,6 +6,7 @@ import unittest
 
 from llm_wiki_core.contracts import ContractError
 from llm_wiki_core.ontology import Ontology, vocabulary
+from llm_wiki_core.stamp import set_fields
 from llm_wiki_core.writes import write
 from tests.test_target_writes import setup_wiki, shared_write
 from tests.wiki_fixture import REPO_ROOT
@@ -39,6 +40,20 @@ class OntologyTest(unittest.TestCase):
             self.assertEqual(orig, (self.root / "notes/b.md").read_bytes())
         from llm_wiki_core.legacy import LegacyRuntime
         self.assertTrue(any(e.type=="relation:replaced_by" and e.weight==3 for e in LegacyRuntime(self.root).edges))
+
+    def test_cardinality_reports_each_statement_page(self):
+        shared_write(self.root, "C")
+        self.file.write_text(self.file.read_text().replace(
+            "inverse: replaced_by, domain:", "inverse: replaced_by, cardinality: one, domain:"
+        ))
+        for name in ("b", "c"):
+            page = self.root / "notes" / f"{name}.md"
+            page.write_text(set_fields(page.read_text(), {
+                "x-llmwiki-relations": [{"predicate": "replaced_by", "target": "/notes/a.md"}],
+            }))
+        issues = Ontology(self.root).issues
+        filenames = {issue["file"] for issue in issues if issue["check"] == "relation_cardinality"}
+        self.assertEqual(filenames, {"notes/b.md", "notes/c.md"})
 
     def test_opt_in_growth_and_invalid(self):
         subprocess.run(["git","init","-q"],cwd=self.root,check=True)

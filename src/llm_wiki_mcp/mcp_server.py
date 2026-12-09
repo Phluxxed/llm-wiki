@@ -10,6 +10,7 @@ from mcp.types import CallToolResult, TextContent
 
 from pathlib import Path
 from llm_wiki_core.contracts import ContractError
+from llm_wiki_core.records import require_version
 from llm_wiki_core.writes import WriteScope, workspace, write
 from llm_wiki_mcp.registry import get_wiki
 from mcp.server.mcpserver.resolve import Resolve
@@ -432,7 +433,9 @@ def create_server() -> MCPServer:
         return _handle_wiki_error(lambda: graph_health(alias))
 
     def root(alias):
-        return Path(get_wiki(alias)["path"]).resolve()
+        path = Path(get_wiki(alias)["path"]).resolve()
+        require_version(path)
+        return path
 
     @mcp.tool()
     def wiki_write_scope(alias: str) -> Annotated[CallToolResult, WikiWriteScopeOutput]:

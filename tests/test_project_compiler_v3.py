@@ -10,7 +10,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from llm_wiki_core.compiler import compile_context
 from llm_wiki_core.contracts import CompileRequest, ContractError, WorkspaceIdentity
-from tests.wiki_fixture import base_fm, write_md
+from tests.wiki_fixture import base_fm, declare_okf, write_md
 
 
 class ProjectCompilerV3Test(unittest.TestCase):
@@ -250,7 +250,7 @@ def _fixture(root: Path) -> Path:
         '[compiler]\n'
         'providers = ["seed", "frontmatter", "text", "graph", "source"]\n'
     )
-    root.mkdir(parents=True, exist_ok=True)
+    declare_okf(root)
     (root / ".llm-wiki.toml").write_text(config, encoding="utf-8")
     write_md(
         root / "projects" / "alpha.md",
@@ -303,7 +303,7 @@ def _fallback_selection_fixture(root: Path) -> Path:
         '[compiler]\n'
         'providers = ["seed", "frontmatter", "text", "graph", "source"]\n'
     )
-    root.mkdir(parents=True, exist_ok=True)
+    declare_okf(root)
     (root / ".llm-wiki.toml").write_text(config, encoding="utf-8")
     write_md(
         root / "projects" / "llm-wiki.md",

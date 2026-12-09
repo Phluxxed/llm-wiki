@@ -8,7 +8,7 @@
     "tags": [
       "agent"
     ],
-    "source": "sources/a.md",
+    "source": "/sources/a.md",
     "description": "A test page.",
     "content": "Seed body.\n\nSee [B](./b.md)\n\n> **Open question:** Does B matter?"
   },
@@ -38,12 +38,12 @@
   "source_refs": [
     {
       "page": "notes/a.md",
-      "source": "sources/a.md"
+      "source": "/sources/a.md"
     }
   ],
   "source_excerpts": [
     {
-      "source": "sources/a.md",
+      "source": "/sources/a.md",
       "content": "Raw source excerpt."
     }
   ],
@@ -57,8 +57,8 @@
   "recent_log": [
     {
       "date": "2026-06-23",
-      "action": "init",
-      "detail": "Created wiki"
+      "action": "Initialization",
+      "detail": "Created wiki."
     }
   ],
   "gaps": []

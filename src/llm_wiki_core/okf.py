@@ -11,10 +11,10 @@ from datetime import date, datetime, time, timezone
 import math
 import posixpath
 import re
+from pathlib import Path
 from typing import Any
 
 
-_INSTANT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
 _ACTOR = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:[^\s]+|[^\s/]+/[^\s/]+)$")
 _FAMILIES = ("generated", "verified", "sources", "usage_window", "stale_after")
 _STATUSES = {"draft", "stable", "deprecated"}
@@ -54,12 +54,13 @@ def _instant(value: Any) -> datetime | None:
             return datetime.combine(date.fromisoformat(value), time.min, tzinfo=timezone.utc)
         except ValueError:
             return None
-    if not isinstance(value, str) or _INSTANT.fullmatch(value) is None:
+    if not isinstance(value, str) or not ("T" in value or " " in value.strip()):
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
+    return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
 
 
 def _clock(value: Any) -> datetime:
@@ -154,6 +155,13 @@ def validate_metadata(frontmatter: Mapping[str, Any]) -> list[str]:
     return errors
 
 
+def last_changed(frontmatter: Mapping[str, Any]) -> datetime | None:
+    event = frontmatter.get("generated")
+    if not isinstance(event, Mapping) or not isinstance(event.get("by"), str) or _ACTOR.fullmatch(event["by"]) is None:
+        return None
+    return _instant(event.get("at"))
+
+
 def interpret_metadata(
     frontmatter: Mapping[str, Any],
     *,
@@ -165,7 +173,9 @@ def interpret_metadata(
     cutoff = min(now, _clock(known_at)) if known_at is not None else now
     errors = validate_metadata(frontmatter)
     # Legacy status labels remain readable, without turning them into OKF tiers.
-    status = frontmatter.get("status", "stable")
+    status = frontmatter.get("status")
+    if status is None or status == "":
+        status = "stable"
     generated = frontmatter.get("generated")
     raw_verified = frontmatter.get("verified", [])
     verified = [raw_verified] if isinstance(raw_verified, Mapping) else raw_verified
@@ -173,7 +183,9 @@ def interpret_metadata(
     flags = []
     if errors:
         flags.append("okf_metadata_invalid")
-    generated_at = _instant(generated.get("at")) if isinstance(generated, Mapping) else None
+    # Trust follows the record's usable verification events. Errors in a
+    # different field (for example a source or expiry) do not erase a check.
+    generated_at = last_changed(frontmatter)
     if generated_at is not None and generated_at > cutoff:
         flags.append("generation_after_known_at" if known_at is not None else "generation_in_future")
     eligible = []
@@ -188,12 +200,19 @@ def interpret_metadata(
         else:
             eligible.append(event)
     trust = "unverified"
-    if eligible and not errors and (generated is None or generated_at is not None and generated_at <= cutoff):
+    generation_usable = "generated" not in frontmatter or (
+        generated_at is not None and generated_at <= cutoff
+    )
+    if eligible and generation_usable:
         trust = "human-reviewed" if any(event["by"].startswith("human:") for event in eligible) else "machine-confirmed"
     if trust == "unverified":
         flags.append("verification_missing")
     stale_after = _instant(frontmatter.get("stale_after"))
-    freshness = "unknown" if stale_after is None else "stale" if now >= stale_after else "fresh"
+    unreadable_expiry = frontmatter.get("stale_after") not in (None, "") and stale_after is None
+    if unreadable_expiry or (stale_after is not None and now >= stale_after):
+        freshness = "stale"
+    else:
+        freshness = "unknown" if stale_after is None else "fresh"
     if freshness == "stale":
         flags.append("okf_stale")
     if isinstance(status, str) and status in {"draft", "deprecated"}:
@@ -202,7 +221,7 @@ def interpret_metadata(
         "generated": _json_safe(generated) if isinstance(generated, Mapping) else None,
         "verified": _json_safe(verified) if isinstance(verified, list) else [],
         "sources": _json_safe(sources) if isinstance(sources, list) else [],
-        "status": status.lower() if isinstance(status, str) else _json_safe(status),
+        "status": status.strip().lower() if isinstance(status, str) else _json_safe(status),
         "stale_after": _json_safe(frontmatter.get("stale_after")),
         "trust": trust,
         "freshness": freshness,
@@ -215,43 +234,90 @@ def interpret_metadata(
     return result
 
 
+def page_sources(frontmatter: Mapping[str, Any]) -> tuple[str, ...]:
+    """Read native source resources without changing the authored record."""
+    entries = frontmatter.get("sources", [])
+    if isinstance(entries, Mapping):
+        entries = [entries]
+    if not isinstance(entries, list):
+        return ()
+    return tuple(
+        item["resource"].strip()
+        for item in entries if isinstance(item, Mapping)
+        and isinstance(item.get("resource"), str) and item["resource"].strip()
+    )
+
+
+def _local_file(root: Path | None, reference: str) -> bool:
+    if root is None:
+        return False
+    try:
+        path = (root / reference).resolve()
+        return path.is_relative_to(root) and path.is_file()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def local_source_refs(
     frontmatter: Mapping[str, Any],
     *,
     source_directory: str = "sources",
     page_path: str | None = None,
+    wiki_root: str | Path | None = None,
+    include_legacy: bool = True,
+    include_invalid: bool = False,
 ) -> tuple[str, ...]:
-    """Enumerate existing grounding plus plural resources inside the source layer.
+    """Read local resources. Keep old grounding readable for migration helpers.
 
-    URL/scope resources are never fetched. Existing singular/evidence values
-    retain their invalid paths so callers can report their established errors.
+    Runtime readers disable legacy fields and retain invalid local paths so
+    they can report missing or unsafe references. External resources and scope
+    descriptions are never opened.
     """
     refs = []
-    source = frontmatter.get("source")
-    if isinstance(source, str) and source.strip():
-        refs.append(source)
-    evidence = frontmatter.get("evidence")
-    for ref in evidence if isinstance(evidence, (list, tuple)) else [evidence]:
-        if isinstance(ref, str) and ref.strip():
-            refs.append(ref)
+    if include_legacy:
+        source = frontmatter.get("source")
+        if isinstance(source, str) and source.strip():
+            refs.append(source)
+        evidence = frontmatter.get("evidence")
+        for ref in evidence if isinstance(evidence, (list, tuple)) else [evidence]:
+            if isinstance(ref, str) and ref.strip():
+                refs.append(ref)
     prefix = source_directory.rstrip("/") + "/"
-    for item in frontmatter.get("sources", []) if isinstance(frontmatter.get("sources", []), list) else []:
-        resource = item.get("resource") if isinstance(item, Mapping) else None
-        if not isinstance(resource, str) or not resource.strip() or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", resource) or resource.startswith("//"):
+    root = Path(wiki_root).resolve() if wiki_root is not None else None
+    for resource in page_sources(frontmatter):
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", resource) or resource.startswith("//"):
             continue
+        if any(char.isspace() for char in resource) and "/" not in resource and not posixpath.splitext(resource)[1]:
+            # Scope descriptions are not files. An existing resource can still
+            # be a local file even when its name has spaces and no extension.
+            locations = [resource]
+            if page_path is not None:
+                locations.insert(0, posixpath.join(posixpath.dirname(page_path), resource))
+            if not any(_local_file(root, location) for location in locations):
+                continue
         if resource.startswith("/"):
-            reference = posixpath.normpath(resource[1:])
+            candidates = [posixpath.normpath(resource[1:])]
+        elif root is not None and page_path is not None:
+            candidates = [
+                posixpath.normpath(posixpath.join(posixpath.dirname(page_path), resource)),
+                posixpath.normpath(resource),
+            ]
         elif resource.startswith(("./", "../")) and page_path is not None:
-            reference = posixpath.normpath(posixpath.join(posixpath.dirname(page_path), resource))
+            candidates = [posixpath.normpath(posixpath.join(posixpath.dirname(page_path), resource))]
         else:
-            reference = posixpath.normpath(resource)
+            candidates = [posixpath.normpath(resource)]
+        reference = next((candidate for candidate in candidates if _local_file(root, candidate)), None)
+        if reference is None:
+            reference = next((candidate for candidate in candidates if candidate.startswith(prefix)), candidates[0])
         if reference.startswith(prefix):
             refs.append(reference)
+        elif include_invalid:
+            refs.append(resource if resource.startswith(("./", "../")) else reference)
     return tuple(dict.fromkeys(refs))
 
 
 def read_fields(frontmatter, now=None):
     metadata = interpret_metadata(frontmatter, as_of=now)
-    event = metadata["generated"] or {}
-    return {"trust": metadata["trust"], "last_changed": str(event.get("at") or ""),
+    changed = last_changed(frontmatter)
+    return {"trust": metadata["trust"], "last_changed": changed.isoformat() if changed is not None else "",
             "stale_after": str(metadata["stale_after"] or ""), "stale": metadata["freshness"] == "stale"}

@@ -12,6 +12,7 @@ import shlex
 import sys
 import time
 
+from .records import require_version
 from .contracts import ContractError
 from .stamp import atomic_bytes
 from .writes import WriteScope, one_line, workspace
@@ -131,6 +132,7 @@ def live_grant(state, writer, page, owners):
 
 
 def request(root, target, reason):
+    require_version(root)
     scope = WriteScope(root, workspace())
     if not scope.enabled:
         raise ContractError("WRITES_DISABLED", "Set [writes] enabled = true")

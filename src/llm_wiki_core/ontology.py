@@ -199,6 +199,7 @@ class Ontology:
 
     def _statements(self):
         seen = {}
+        unique_objects = defaultdict(list)
         for path, page in self.pages.items():
             raw = page.frontmatter.get(PREFIX + "relations", [])
             if not isinstance(raw, list):
@@ -244,8 +245,8 @@ class Ontology:
                     allowed = term.get(slot, [])
                     if not term.get("symmetric") and allowed and not set(allowed).intersection(self.records[endpoint]["class_path"]):
                         finding("relation_" + slot, f"{endpoint} must be in {allowed}", "warning")
-                if term.get("cardinality") == "one" and any(s["subject"]==a and s["predicate"]==key for s in self.statements):
-                    finding("relation_cardinality", f"additional object for {a} {key}", "warning")
+                if term.get("cardinality") == "one":
+                    unique_objects[a, key].append((path, pos))
                 statement = dict(subject=a, predicate=key, object=b, stated_on=path, stated_as=pred, origin=origin)
                 statement.update({k:str(entry[k]) for k in ("note","since") if k in entry})
                 self.statements.append(statement)
@@ -258,6 +259,12 @@ class Ontology:
                     if "note" in entry:
                         row["note"] = entry["note"]
                     self.records[end]["relations"].append(row)
+
+        for (subject, predicate), locations in unique_objects.items():
+            if len(locations) > 1:
+                for path, position in locations:
+                    self.add(path, "relation_cardinality",
+                             f"{position}: more than one object for {subject} {predicate}", "relations", "warning")
 
     def resolve(self, name):
         self.require()

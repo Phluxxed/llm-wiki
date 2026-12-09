@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -11,7 +13,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from llm_wiki_core.compiler import compile_context
 from llm_wiki_core.contracts import CompileRequest, ContractError
-from tests.wiki_fixture import base_fm, write_md
+from tests.wiki_fixture import base_fm, declare_okf, write_md
 
 
 class FailingProvider:
@@ -23,8 +25,11 @@ class FailingProvider:
 
 class CompilerTest(unittest.TestCase):
     def setUp(self):
+        clock = patch("llm_wiki_core.compiler.datetime")
+        self.addCleanup(clock.stop)
+        clock.start().now.return_value = datetime(2026, 12, 1, tzinfo=timezone.utc)
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = declare_okf(Path(self._tmp.name))
         (self.root / "sources").mkdir()
         (self.root / "sources" / "runtime.md").write_text(
             "Canonical llm-wiki owns shared traversal behavior.",
@@ -69,7 +74,7 @@ class CompilerTest(unittest.TestCase):
         self.assertEqual(seed["page"], "systems/llm-wiki.md")
         self.assertEqual(seed["authored_state"], "current")
         self.assertIn("source_reference", seed["authority_signals"])
-        self.assertEqual(seed["locator"]["start_line"], 17)
+        self.assertEqual(seed["locator"]["start_line"], 19)
         self.assertTrue(response["stop"]["sufficient"])
 
     def test_question_without_seed_finds_matching_section(self):

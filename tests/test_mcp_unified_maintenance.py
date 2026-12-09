@@ -89,7 +89,9 @@ class UnifiedMaintenanceRuntimeTest(unittest.TestCase):
     def test_discovery_candidates_become_exact_legacy_task_proposals(self):
         write_md(
             self.wiki / "stale.md",
-            base_fm(title="Stale", knowledge_state="current", last_reviewed="2025-01-01"),
+            base_fm(title="Stale", knowledge_state="current",
+                    generated={"by": "writer/v2", "at": "2025-01-01T00:00:00Z"},
+                    verified=[{"by": "human:vik", "at": "2025-01-01T00:00:00Z"}]),
             "A claim that needs review.",
         )
         result = wiki_build_maintenance(

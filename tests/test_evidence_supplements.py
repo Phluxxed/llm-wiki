@@ -84,7 +84,7 @@ class EvidenceSupplementTest(unittest.TestCase):
             "## Approval\n\nArchive export needs written approval. " + "Extra export detail. " * 10,
         )
         response = compile_context(
-            self.root, self.request(target_bytes=2_600, max_bytes=2_600)
+            self.root, self.request(target_bytes=3_200, max_bytes=3_200)
         ).to_dict()
 
         rule = next(item for item in response["evidence"] if item["page"] == "approval.md")

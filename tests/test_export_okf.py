@@ -24,6 +24,7 @@ class ExportOkfTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.parent = Path(self.temp.name)
         self.root = create_wiki_root(self.parent / "wiki", with_scripts=False)
+        (self.root / "index.md").write_text('---\nokf_version: "0.3"\n---\n')
         self.output = self.parent / "bundle"
 
     def source(self, name="original.md", data=b"# Original\r\n\r\nNo frontmatter.\r\n"):
@@ -37,7 +38,7 @@ class ExportOkfTests(unittest.TestCase):
 
     def test_immutable_sources_temporal_history_and_honest_generation(self):
         original = self.source()
-        temporal = "temporal_claim_revisions:\n- claim_scope: test\n  steward_evidence_refs:\n  - sources/original.md\n  recorded_at: '2026-06-23T00:00:00Z'\n"
+        temporal = "x-llmwiki-temporal_claim_revisions:\n- claim_scope: test\n  steward_evidence_refs:\n  - sources/original.md\n  recorded_at: '2026-06-23T00:00:00Z'\n"
         page = self.root / "notes/a.md"
         page.parent.mkdir()
         text = "---\ntype: Note\nstatus: Historical\nsource: sources/original.md\nevidence: [sources/original.md]\nsources:\n- resource: sources/original.md\n  title: Original\ntimestamp: '2026-06-23T00:00:00Z'\n" + temporal + "---\n[Source](./sources/original.md#section)\n"
@@ -109,7 +110,7 @@ class ExportOkfTests(unittest.TestCase):
         self.assertTrue(result["self_contained"], result["diagnostics"])
         self.assertFalse((self.output / "wiki-agent.md").exists())
         self.assertEqual((self.output / "references/raw/README.md.txt").read_bytes(), (self.root / "README.md").read_bytes())
-        self.assertTrue((self.output / "index.md").read_text().startswith('---\nokf_version: "0.2"\n---\n'))
+        self.assertTrue((self.output / "index.md").read_text().startswith('---\nokf_version: "0.3"\n---\n'))
         self.assertRegex((self.output / "log.md").read_text(), r"\n## \d{4}-\d{2}-\d{2}\n")
         self.assertNotIn("---", (self.output / "sources/index.md").read_text())
         self.assertNotIn("[2026-01-01]", (self.output / "sources/log.md").read_text())
@@ -125,7 +126,7 @@ class ExportOkfTests(unittest.TestCase):
         self.assertTrue(result["conformant"])
         self.assertFalse(result["self_contained"])
         self.assertTrue(result["diagnostics"])
-        self.assertEqual(parse_frontmatter((self.output / "notes/a.md").read_text())["source"], str(secret))
+        self.assertEqual(parse_frontmatter((self.output / "notes/a.md").read_text())["sources"][0]["resource"], str(secret))
         self.assertFalse((self.output / "references/raw/sources/escape.md.txt").exists())
         self.assertNotIn(b"UNREADABLE_SECRET_SENTINEL", b"".join(p.read_bytes() for p in self.output.rglob("*") if p.is_file()))
 

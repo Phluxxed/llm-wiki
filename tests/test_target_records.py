@@ -81,19 +81,19 @@ class RecordTest(unittest.TestCase):
             with self.subTest(bundle=root.name):
                 self.assertEqual(check_okf_conformance(root), [])
 
-    def test_prefix_apply_and_rollback(self):
+    def test_okf_03_apply_and_rollback(self):
         from llm_wiki_core.migration import apply_migration, rollback_migration
         from llm_wiki_core.record_migration import plan_records
         self.schema.write_text("type: note\ndirectory: notes\nfields: []\n")
         original = self.page.read_bytes().replace(b"x-llmwiki-owner:", b"owner:").replace(b"x-llmwiki-category:", b"category:")
         self.page.write_bytes(original)
         self.commit()
-        plan = plan_records(self.root, "x-prefix")
+        plan = plan_records(self.root)
         self.assertEqual(plan.blockers, ())
-        receipt = apply_migration(self.root, plan_hash=plan.plan_hash, target_kind="x-prefix")
+        receipt = apply_migration(self.root, plan_hash=plan.plan_hash, target_kind="okf-0.3")
         self.assertEqual(receipt["verification"], "passed")
         self.assertIn(b"x-llmwiki-owner:", self.page.read_bytes())
         rollback_migration(self.root, receipt_id=receipt["receipt_id"])
         self.assertEqual(self.page.read_bytes(), original)
         self.page.write_bytes(original.replace(b"owner:", b"x-llmwiki-owner: human:test\nowner:"))
-        self.assertTrue(plan_records(self.root, "x-prefix").blockers)
+        self.assertTrue(plan_records(self.root).blockers)

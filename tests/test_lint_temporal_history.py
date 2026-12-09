@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from llm_wiki_core.temporal_persistence import build_temporal_claim_revision  # noqa: E402
+from tests.wiki_fixture import declare_okf
 
 
 OBSERVATION_A = "temporal-observation:sha256:" + "a" * 64
@@ -79,7 +80,7 @@ def revision(**changes):
 class TemporalHistoryLintTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.wiki_root = Path(self._tmp.name)
+        self.wiki_root = declare_okf(Path(self._tmp.name))
 
     def tearDown(self):
         self._tmp.cleanup()

@@ -13,10 +13,7 @@ from .kernel_projection import KernelProjectionError, compile_kernel_projection
 from .migration import (
     MigrationError,
     apply_migration,
-    dry_run_migration,
-    inspect_migration,
     rollback_migration,
-    verify_migration,
 )
 from .snapshot import SnapshotError, publish_snapshot, resolve_snapshot
 
@@ -90,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     recall.add_argument("--k", type=int, default=5)
     recall.add_argument("--json", action="store_true")
 
-    export_parser = commands.add_parser("export-okf", help="Export a conforming OKF 0.2 exchange bundle")
+    export_parser = commands.add_parser("export-okf", help="Export a conforming OKF 0.3 exchange bundle")
     export_parser.add_argument("--wiki", required=True)
     export_parser.add_argument("--output", required=True)
 
@@ -125,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
         help='Repeatable JSON object with exactly {"role","page","section"}',
     )
 
-    migrate_parser = commands.add_parser("migrate", help="Inspect and operate an explicit wiki migration")
+    migrate_parser = commands.add_parser("migrate", help="Inspect, apply, verify or roll back an OKF 0.3 migration")
     migration_commands = migrate_parser.add_subparsers(dest="migration_command", required=True)
     for name in ("inspect", "dry-run", "verify"):
         command = migration_commands.add_parser(name)
@@ -136,8 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     rollback_parser = migration_commands.add_parser("rollback")
     rollback_parser.add_argument("--wiki", required=True, help="Path to the wiki root")
     rollback_parser.add_argument("--receipt-id", required=True)
-    for command in migration_commands.choices.values():
-        command.add_argument("--to", choices=("runtime", "x-prefix", "records"), default="runtime")
+    for name in ("inspect", "dry-run", "apply", "verify"):
+        migration_commands.choices[name].add_argument("--to", choices=("0.3",), default="0.3")
     return parser
 
 
@@ -198,7 +195,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "ontology":
             from .ontology import Ontology
-            model = Ontology(Path(args.wiki), growth=True)
+            from .records import require_version
+
+            root = Path(args.wiki).expanduser().resolve()
+            require_version(root)
+            model = Ontology(root, growth=True)
             op = args.ontology_command
             if op == "check":
                 _print({"issues":model.issues})
@@ -221,6 +222,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             _print(stamp(args.wiki, args.by))
             return 0
         if args.command == "recall-eval":
+            from .records import require_version
+
+            require_version(Path(args.wiki).expanduser().resolve())
             from .recall import evaluate, report
             result = evaluate(args.wiki, args.questions, args.ranker, args.split, args.k)
             if args.json:
@@ -266,27 +270,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         if args.command == "migrate":
-            if args.to != "runtime" and args.migration_command in {"inspect", "dry-run"}:
-                from .record_migration import plan_records
-                payload = plan_records(Path(args.wiki), args.to).to_dict()
-            elif args.to != "runtime" and args.migration_command == "verify":
-                from .record_migration import verify_records
-                root = Path(args.wiki).resolve()
-                latest = root / ".llm-wiki/migrations/latest.json"
-                if not latest.is_file():
-                    raise MigrationError("MIGRATION_RECEIPT_INVALID", "No migration receipt")
-                receipt = json.loads(latest.read_text())
-                if receipt.get("migration_target") != args.to:
-                    raise MigrationError("MIGRATION_RECEIPT_MISMATCH", "Wrong migration target")
-                payload = verify_records(root, receipt)
-            elif args.migration_command == "inspect":
-                payload = inspect_migration(Path(args.wiki)).to_dict()
-            elif args.migration_command == "dry-run":
-                payload = dry_run_migration(Path(args.wiki)).to_dict()
-            elif args.migration_command == "apply":
-                payload = apply_migration(Path(args.wiki), plan_hash=args.plan_hash, target_kind=args.to)
-            elif args.migration_command == "verify":
-                payload = verify_migration(Path(args.wiki))
+            from .record_migration import OKF_TARGET, plan_records, verify_record_migration
+
+            root = Path(args.wiki).expanduser().resolve()
+            operation = args.migration_command
+            if operation in {"inspect", "dry-run"}:
+                payload = plan_records(root).to_dict()
+            elif operation == "verify":
+                payload = verify_record_migration(root)
+            elif operation == "apply":
+                payload = apply_migration(root, plan_hash=args.plan_hash, target_kind=OKF_TARGET)
             elif args.migration_command == "rollback":
                 payload = rollback_migration(Path(args.wiki), receipt_id=args.receipt_id)
             else:  # pragma: no cover - argparse guarantees the command set

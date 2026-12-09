@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .okf import _instant, read_fields
+from .okf import _instant, local_source_refs, page_sources, read_fields
 from .config import ContentConfig
 from .documents import WikiPage, collect_pages, safe_source_path
 from .graph import (
@@ -66,7 +66,7 @@ class LegacyRuntime:
     ) -> dict[str, Any]:
         pages = list(self.pages.values())
         if status:
-            pages = [page for page in pages if str(page.frontmatter.get("status") or "").lower() == status.lower()]
+            pages = [page for page in pages if str(page.frontmatter.get("status") or "stable").lower() == status.lower()]
         if category:
             pages = [
                 page
@@ -79,7 +79,11 @@ class LegacyRuntime:
             pages = [page for page in pages if tag.lower() in {value.lower() for value in page.tags}]
         if stale is not None:
             now = datetime.now(timezone.utc)
-            pages = [page for page in pages if (deadline := _instant(page.frontmatter.get("stale_after"))) is not None and (now - deadline).days >= stale]
+            pages = [
+                page for page in pages
+                if (page.frontmatter.get("stale_after") not in (None, "") and _instant(page.frontmatter["stale_after"]) is None)
+                or ((deadline := _instant(page.frontmatter.get("stale_after"))) is not None and now >= deadline + timedelta(days=stale))
+            ]
         if risks:
             rows = []
             for page in pages:
@@ -94,7 +98,7 @@ class LegacyRuntime:
                     "page": page.path,
                     "title": page.title,
                     "category": str(page.frontmatter.get("x-llmwiki-category", page.frontmatter.get("category")) or ""),
-                    "status": str(page.frontmatter.get("status") or ""),
+                    "status": str(page.frontmatter.get("status") or "stable"),
                     "type": page.type.lower(),
                     "tags": list(page.tags),
                     **read_fields(page.frontmatter),
@@ -163,20 +167,25 @@ class LegacyRuntime:
             for item in included
         ]
         source_refs = [
-            {"page": path, "source": str(self.pages[path].frontmatter.get("source"))}
+            {"page": path, "source": source}
             for path in included_paths
-            if self.pages[path].frontmatter.get("source")
+            for source in page_sources(self.pages[path].frontmatter)
         ]
         source_excerpts = []
         seen_sources = set()
         for ref in source_refs:
-            source = ref["source"]
-            if source in seen_sources:
-                continue
-            seen_sources.add(source)
-            excerpt = self._source_excerpt(source)
-            if excerpt:
-                source_excerpts.append({"source": source, "content": excerpt})
+            for source in local_source_refs(
+                {"sources": [{"resource": ref["source"]}]},
+                source_directory=self.content.source_directory,
+                page_path=ref["page"], wiki_root=self.root,
+                include_legacy=False, include_invalid=True,
+            ):
+                if source in seen_sources:
+                    continue
+                seen_sources.add(source)
+                excerpt = self._source_excerpt(source)
+                if excerpt:
+                    source_excerpts.append({"source": ref["source"], "content": excerpt})
         open_questions = []
         open_risks = []
         for path in included_paths:
@@ -189,10 +198,15 @@ class LegacyRuntime:
             )
         gaps = []
         for path in included_paths:
-            source = str(self.pages[path].frontmatter.get("source") or "")
-            source_path = self.source_path(source)
-            if source and (source_path is None or not source_path.exists()):
-                gaps.append({"page": path, "gap": f"source_missing:{source}"})
+            for source in local_source_refs(
+                self.pages[path].frontmatter,
+                source_directory=self.content.source_directory,
+                page_path=path, wiki_root=self.root,
+                include_legacy=False, include_invalid=True,
+            ):
+                source_path = self.source_path(source)
+                if source_path is None or not source_path.is_file():
+                    gaps.append({"page": path, "gap": f"source_missing:{source}"})
         if not incoming_edges(self.edges, page) and not outgoing_edges(self.edges, page):
             gaps.append({"page": page, "gap": "seed_has_no_graph_edges"})
         return {
@@ -239,7 +253,7 @@ class LegacyRuntime:
             "type": record.type,
             "category": str(record.frontmatter.get("x-llmwiki-category", record.frontmatter.get("category")) or ""),
             "tags": list(record.tags),
-            "source": str(record.frontmatter.get("source") or ""),
+            "source": next(iter(page_sources(record.frontmatter)), ""),
             "description": str(record.frontmatter.get("description") or ""),
         }
 

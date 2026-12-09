@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from ..documents import WikiPage
+from ..okf import page_sources
 
 
 _TERM_RE = re.compile(r"[a-z0-9][a-z0-9_-]+", re.IGNORECASE)
@@ -67,3 +68,9 @@ def page_matches_question(page: WikiPage, question: str, terms: set[str]) -> boo
         )
     ).lower()
     return bool(matched_question_terms(fields, terms))
+
+
+def page_source(page: WikiPage) -> str | None:
+    """The first declared native source; source providers read all entries."""
+    sources = page_sources(page.frontmatter)
+    return sources[0] if sources else None

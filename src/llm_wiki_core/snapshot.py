@@ -11,8 +11,10 @@ import tempfile
 from typing import Any, Mapping
 
 from .config import CONFIG_FILENAME, ContentConfig, inspect_wiki_config
+from .contracts import ContractError
 from .documents import collect_pages, safe_source_path
 from .okf import local_source_refs
+from .records import require_version
 
 
 SNAPSHOT_CONTRACT_VERSION = "1"
@@ -62,6 +64,7 @@ def publish_snapshot(
     _validate_alias(alias)
     if not source_root.is_dir():
         raise SnapshotError("WIKI_NOT_FOUND", "Wiki root does not exist or is not a directory")
+    _require_version(source_root)
     if source_root == storage_root or source_root.is_relative_to(storage_root) or storage_root.is_relative_to(source_root):
         raise SnapshotError(
             "SNAPSHOT_STORAGE_OVERLAP",
@@ -124,6 +127,7 @@ def resolve_snapshot(*, alias: str, output_root: str | Path) -> SnapshotResoluti
     _validate_alias(alias)
     alias_root = Path(output_root).expanduser().resolve() / alias
     failures: list[dict[str, str]] = []
+    version_error = None
     for receipt_name, status in (("current.json", "current"), ("previous.json", "last_known_good")):
         try:
             receipt = _read_receipt(alias_root / receipt_name, required=True)
@@ -131,6 +135,10 @@ def resolve_snapshot(*, alias: str, output_root: str | Path) -> SnapshotResoluti
             return _resolve_receipt(alias_root, alias, receipt, status=status)
         except SnapshotError as exc:
             failures.append({"receipt": receipt_name, "code": exc.code})
+            if exc.code == "OKF_VERSION_UNSUPPORTED":
+                version_error = exc
+    if version_error is not None:
+        raise version_error
     raise SnapshotError(
         "SNAPSHOT_UNAVAILABLE",
         "No valid current or last-known-good snapshot is available",
@@ -326,6 +334,7 @@ def _resolve_receipt(
         raise SnapshotError("SNAPSHOT_RECEIPT_INVALID", "Snapshot receipt path is invalid")
     snapshot_root = alias_root / expected_snapshot
     _verify_snapshot_directory(snapshot_root, digest)
+    _require_version(snapshot_root / "wiki")
     return SnapshotResolution(
         contract_version=SNAPSHOT_CONTRACT_VERSION,
         alias=alias,
@@ -333,6 +342,13 @@ def _resolve_receipt(
         snapshot_wiki_root=snapshot_root / "wiki",
         status=status,
     )
+
+
+def _require_version(root: Path) -> None:
+    try:
+        require_version(root)
+    except ContractError as error:
+        raise SnapshotError(error.code, error.message, error.details) from error
 
 
 def _read_receipt(path: Path, *, required: bool) -> dict[str, Any] | None:

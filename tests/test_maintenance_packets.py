@@ -24,7 +24,8 @@ class MaintenancePacketTest(unittest.TestCase):
             base_fm(
                 title="Stale Current",
                 knowledge_state="current",
-                last_reviewed="2025-01-01",
+                generated={"by": "writer/v2", "at": "2025-01-01T00:00:00Z"},
+                verified=[{"by": "human:vik", "at": "2025-01-01T00:00:00Z"}],
             ),
             "A claim that needs review.",
         )
@@ -68,8 +69,8 @@ class MaintenancePacketTest(unittest.TestCase):
         )
         source_gap = next(item for item in packet["candidates"] if item["kind"] == "source_gap")
         self.assertEqual(source_gap["evidence"][0]["page"], "notes/missing-source.md")
-        self.assertEqual(source_gap["evidence"][0]["locator"]["field"], "source")
-        self.assertEqual(source_gap["evidence"][0]["content"], "source: sources/missing.md")
+        self.assertEqual(source_gap["evidence"][0]["locator"]["field"], "sources")
+        self.assertEqual(source_gap["evidence"][0]["content"], "sources: sources/missing.md")
         self.assertEqual(packet["mutation"], {"allowed": False, "commands": []})
         self.assertIn("semantic_contradictions", {item["kind"] for item in packet["unknowns"]})
 
@@ -111,14 +112,14 @@ class MaintenancePacketTest(unittest.TestCase):
     def test_declared_fresh_deadline_preserves_distinct_review_age_signal(self):
         root = create_wiki_root(Path(self._tmp.name) / "fresh", with_scripts=False)
         write_md(root / "a.md", base_fm(
-            status="stable", knowledge_state="current", last_reviewed="2020-01-01",
+            status="stable", knowledge_state="current", generated={"by": "writer/v2", "at": "2020-01-01T00:00:00Z"},
             stale_after="2026-11-01T00:00:00Z",
             verified={"by": "process:check", "at": "2026-10-01T00:00:00Z"},
         ), "Still within its declared review deadline.")
         packet = build_maintenance_packet(root, alias="fresh", as_of=date(2026, 10, 3))
         reviews = [candidate for candidate in packet["candidates"] if candidate["kind"] == "stale_current_claim"]
         self.assertEqual(len(reviews), 1)
-        self.assertEqual(reviews[0]["evidence"][0]["locator"]["field"], "last_reviewed")
+        self.assertEqual(reviews[0]["evidence"][0]["locator"]["field"], "generated")
         self.assertIn("review-age", reviews[0]["diagnostic"])
         self.assertFalse(any(candidate["kind"] == "verification_due" for candidate in packet["candidates"]))
 

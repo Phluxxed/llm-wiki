@@ -83,6 +83,21 @@ class WikiRuntimeTest(unittest.TestCase):
         self.assertEqual(source["source"], "sources/a.md")
         self.assertTrue(source["content"].endswith("[truncated]"))
 
+    def test_context_pack_lists_all_native_sources_and_query_keeps_invalid_expiry_stale(self):
+        write_md(self.wiki / "notes" / "a.md", base_fm(title="A", sources=[
+            {"resource": "/sources/a.md"}, {"resource": "/sources/missing.md"},
+            {"resource": "https://example.com/source"},
+        ], stale_after="not-a-time"), "Seed body.")
+        pack = context_pack("brain", "notes/a.md", tokens=500)
+        self.assertEqual([item["source"] for item in pack["source_refs"]], [
+            "/sources/a.md", "/sources/missing.md", "https://example.com/source",
+        ])
+        self.assertEqual(len(pack["source_excerpts"]), 1)
+        self.assertIn({"page": "notes/a.md", "gap": "source_missing:sources/missing.md"}, pack["gaps"])
+        stale = query_pages("brain", stale=1000)
+        self.assertEqual([item["page"] for item in stale["pages"]], ["notes/a.md"])
+        self.assertTrue(stale["pages"][0]["stale"])
+
     def test_context_pack_matches_v1_golden_contract(self):
         expected = json.loads((FIXTURES / "context_pack_v1.json").read_text(encoding="utf-8"))
 

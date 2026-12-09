@@ -36,6 +36,8 @@ class CoreGraphTest(unittest.TestCase):
         pages = collect_pages(self.root)
         actual = collect_typed_edges(pages)
         legacy_pages = {path: page.as_legacy_dict() for path, page in pages.items()}
+        legacy_fm = legacy_pages["entities/tool.md"]["fm"]
+        legacy_fm["mentioned_in"] = legacy_fm["x-llmwiki-mentioned_in"]
         expected = legacy_graph.collect_typed_edges(legacy_pages)
 
         self.assertEqual(

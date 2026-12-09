@@ -26,6 +26,9 @@ class SourceProvider:
                 page.frontmatter,
                 source_directory=context.config.content.source_directory,
                 page_path=path,
+                wiki_root=context.wiki_root,
+                include_legacy=False,
+                include_invalid=True,
             ):
                 if source:
                     source_pages.setdefault(source, []).append(path)
@@ -71,12 +74,23 @@ class SourceProvider:
                 )
                 continue
 
+            except OSError:
+                diagnostics.append(
+                    Diagnostic(
+                        code="SOURCE_UNREADABLE",
+                        message="Referenced source file could not be read",
+                        provider=self.name,
+                        details={"page": path, "source": source},
+                    )
+                )
+                continue
+
             content, truncated = _bounded(raw_content)
             matched = matched_question_terms(content, terms)
             explicit_seed = bool(set(paths).intersection(context.resolved_seeds))
             if not matched and not explicit_seed:
                 continue
-            state = normalize_knowledge_state(page.frontmatter)
+            state = normalize_knowledge_state(page.frontmatter, field_name=context.config.state.field)
             candidates.append(
                 CandidateEvidence(
                     id=f"source:{source}",

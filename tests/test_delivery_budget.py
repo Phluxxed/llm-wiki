@@ -20,6 +20,7 @@ from llm_wiki_core.selection import (
     select_candidates,
 )
 from llm_wiki_mcp.output_models import WikiCompileContextOutput
+from tests.wiki_fixture import declare_okf
 
 
 class _EvidenceProvider:
@@ -93,7 +94,7 @@ class DeliveryBudgetTest(unittest.TestCase):
     def _compile(self, request: CompileRequest, candidate: CandidateEvidence):
         with tempfile.TemporaryDirectory() as tmpdir:
             return compile_context(
-                Path(tmpdir),
+                declare_okf(Path(tmpdir)),
                 request,
                 extra_providers=(_EvidenceProvider(candidate),),
             ).to_dict()
@@ -330,7 +331,7 @@ class DeliveryBudgetTest(unittest.TestCase):
         wide_provider = _SeedOverflowProvider(candidates)
         with tempfile.TemporaryDirectory() as tmpdir:
             wide = compile_context(
-                Path(tmpdir),
+                declare_okf(Path(tmpdir)),
                 _request(
                     {
                         "target_bytes": 20_000,
@@ -354,7 +355,7 @@ class DeliveryBudgetTest(unittest.TestCase):
         paired_provider = _SeedOverflowProvider(candidates)
         with tempfile.TemporaryDirectory() as tmpdir:
             paired = compile_context(
-                Path(tmpdir),
+                declare_okf(Path(tmpdir)),
                 _request(
                     {
                         "target_bytes": 20_000,

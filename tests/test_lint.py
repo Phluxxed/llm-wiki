@@ -473,7 +473,7 @@ class RequiredFrontmatterTest(unittest.TestCase):
         self.assertEqual(self._run(), [])
 
     def test_invalid_native_verification_is_reported(self):
-        (self.wiki_root / "index.md").write_text('---\nokf_version: "0.2"\n---\n')
+        (self.wiki_root / "index.md").write_text('---\nokf_version: "0.3"\n---\n')
         fm = self._conformant_fm(status="stable", verified={"by": "human:vik", "at": "2026-06-17T00:00:00"})
         write_md(self.wiki_root / "policies/foo.md", fm, "")
         lint = reload_lint_with_root(self.wiki_root)

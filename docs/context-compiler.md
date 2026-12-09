@@ -88,15 +88,13 @@ invent a link. Retrieval rank grants no authority or answerability.
 
 ## Migration and rollback
 
-Runtime contract 2 requires migration even when its configuration is otherwise
-valid. Doctor reports `migration_required` and identifies old official adapters
-as `outdated_adapter`. Dry-run upgrades the runtime declaration and adapters,
-removes the retired provider and graph-backend setting, and preserves supported
-local provider choices and unrelated policy. Unknown configuration is blocked
-for review rather than silently discarded. Fresh scaffolds already use runtime
-contract 3.
+The runtime requires OKF 0.3. Migration combines compatible script and config
+upgrades with page metadata, type schemas, and log conversion. It preserves
+page bodies and the text of source files. When committed history supplies a
+date but the author is unknown, the migration records `migration:unrecorded`.
 
-Inspect and dry-run perform no writes. Apply requires the exact dry-run hash, accepts only `.llm-wiki.toml` and the two compatibility adapters as targets, backs up replaced files, writes a receipt before mutation, uses atomic replacement, verifies the result, and automatically restores target files on failure.
+Run inspect or dry-run to get the blockers and plan hash. Apply the exact
+plan, verify the result, and keep the receipt.
 
 ```bash
 llm-wiki doctor --wiki .
@@ -107,9 +105,9 @@ llm-wiki migrate verify --wiki .
 llm-wiki migrate rollback --wiki . --receipt-id <id>
 ```
 
-If a project-local `.venv/bin/python3` exists, verification proves that interpreter can load the adapter runtime. Install the canonical wheel into that venv before apply. Rollback refuses to overwrite targets changed after migration.
-
-Receipts live under `.llm-wiki/migrations/`. Migration does not edit pages, sources, index entries, log history, or knowledge-state fields.
+Apply backs up each changed file and restores the original files if verification
+fails. Rollback refuses to overwrite a file that changed after apply. Find
+receipts under `.llm-wiki/migrations/`.
 
 ## Maintenance candidates
 

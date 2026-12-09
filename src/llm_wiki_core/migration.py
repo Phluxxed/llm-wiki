@@ -185,8 +185,21 @@ def apply_migration(
     target_kind: str = "runtime",
 ) -> dict[str, Any]:
     """Apply an inspected migration as a receipt-backed filesystem transaction."""
-    from .record_migration import plan_records, verify_records
-    plan = inspect_migration(wiki_root) if target_kind == "runtime" else plan_records(wiki_root, target_kind)
+    from .record_migration import OKF_TARGET, plan_records, verify_records
+
+    if target_kind == OKF_TARGET:
+        from .stamp import write_lock
+
+        root = Path(wiki_root).expanduser().resolve()
+        _validate_wiki_paths(root)
+        with write_lock(root):
+            return _apply_plan(plan_records(root), plan_hash, target_kind, _fail_after, verify_records)
+    if target_kind != "runtime":
+        raise MigrationError("MIGRATION_TARGET_INVALID", "The only record migration target is OKF 0.3")
+    return _apply_plan(inspect_migration(wiki_root), plan_hash, target_kind, _fail_after, verify_records)
+
+
+def _apply_plan(plan, plan_hash, target_kind, _fail_after, verify_records):
     if plan.plan_hash != plan_hash:
         raise MigrationError(
             "MIGRATION_PLAN_STALE",
@@ -196,7 +209,7 @@ def apply_migration(
     if plan.blockers:
         raise MigrationError(
             "MIGRATION_BLOCKED",
-            "Migration cannot replace unrecognized wiki-local behavior",
+            "Resolve the migration blockers before applying the plan",
             {"blockers": list(plan.blockers)},
         )
     if not plan.operations:
@@ -268,14 +281,18 @@ def apply_migration(
                 {"verification": verification},
             )
     except Exception as exc:
-        recovery = _restore_receipt_targets(plan.wiki_root, receipt_root, receipt)
+        recovery = _restore_receipt_targets(
+            plan.wiki_root, receipt_root, {**receipt, "operations": operation_receipts[:applied]}
+        )
         receipt.update(
             {
                 "status": "failed",
                 "updated_at": _utc_now(),
                 "verification": "failed",
                 "recovery": recovery,
-                "failure": {"type": type(exc).__name__, "message": str(exc)},
+                "failure": exc.to_dict() if isinstance(exc, MigrationError) else {
+                    "type": type(exc).__name__, "message": str(exc)
+                },
             }
         )
         _write_receipt(receipt_path, latest_path, receipt)
@@ -286,6 +303,7 @@ def apply_migration(
                 "receipt_id": receipt_id,
                 "recovery": recovery,
                 "cause": exc.code if isinstance(exc, MigrationError) else type(exc).__name__,
+                **(exc.details if isinstance(exc, MigrationError) else {}),
             },
         ) from exc
 
@@ -581,7 +599,7 @@ def _allowed(relative, kind):
         return False
     if relative in _ALLOWED_TARGETS:
         return True
-    if kind not in {"x-prefix", "records"}:
+    if kind not in {"okf-0.3", "x-prefix", "records"}:
         return False
     path = Path(relative)
     return (not path.is_absolute() and relative == path.as_posix() and
@@ -601,7 +619,7 @@ def _validate_operations(operations: tuple[MigrationOperation, ...], kind="runti
 
 def _validate_receipt_targets(operations: list[Any], kind="runtime") -> None:
     invalid = sorted(
-        str(operation.get("path"))
+        str(operation.get("path")) if isinstance(operation, dict) else "<invalid operation>"
         for operation in operations
         if not isinstance(operation, dict) or not _allowed(operation.get("path"), kind)
     )
@@ -668,7 +686,10 @@ def _restore_receipt_targets(root: Path, receipt_root: Path, receipt: dict[str, 
             backup = (receipt_root / backup_relative).resolve()
             if receipt_root.resolve() not in backup.parents or not backup.is_file():
                 raise OSError("backup is missing or outside receipt directory")
-            _atomic_write_bytes(target, backup.read_bytes(), mode=operation.get("mode"))
+            data = backup.read_bytes()
+            if _sha256(data) != before:
+                raise OSError("backup does not match receipt")
+            _atomic_write_bytes(target, data, mode=operation.get("mode"))
             restored = _sha256(target.read_bytes())
             if restored != before:
                 raise OSError("restored file hash does not match receipt")

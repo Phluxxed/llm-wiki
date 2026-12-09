@@ -14,6 +14,7 @@ KNOWN_LEGACY_HASHES = {
     "scripts/lint.py": {"ba43604084e82cb3c1ecc199a79852dcbbf2d5efde78f98f4bd1893b3cd7f292"},
     "scripts/query.py": {
         "43238f69829528f4023fd7aa09e145a6dfc397cbc3da53ac77329cd85870bb68",
+        "bffd4faafec4790dfb99a93951b1a99682d21a1ae5f893a1c22ef185bb9531aa",
     },
     "scripts/wiki_graph.py": {
         "0a683810a517f44b1465820df2892694fd21982259c208a5bb752955dba3d90f",
@@ -21,6 +22,7 @@ KNOWN_LEGACY_HASHES = {
 }
 KNOWN_CUSTOMIZATION_HASHES = {
     "scripts/query.py": {
+        "d9afe23364b5a96b7d0778526e09caa23f23f7feb5af6729c370dc549cf80666": ("exclude_directory:.agents",),
         "0c1f3c16ae0c7258b63c3747addc71c2d699c5a2787e1d3ef9c78af5ab824b49": (
             "exclude_directory:.agents",
         ),

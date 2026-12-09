@@ -16,11 +16,15 @@ def version(root):
 
 
 def require_version(root):
-    if version(root) < (0, 2):
-        index = Path(root) / "index.md"
-        found = parse_frontmatter(index.read_text()).get("okf_version") if index.is_file() else None
-        raise ContractError("OKF_VERSION_UNSUPPORTED", "Wiki requires OKF >=0.2",
-                            {"path": str(index), "found": found, "supported": ">=0.2"})
+    """Require the current format at normal operation entry points."""
+    index = Path(root) / "index.md"
+    found = parse_frontmatter(index.read_text()).get("okf_version") if index.is_file() else None
+    if str(found) != "0.3":
+        raise ContractError(
+            "OKF_VERSION_UNSUPPORTED",
+            "Wiki requires OKF 0.3. Run llm-wiki migrate inspect, then migrate to 0.3.",
+            {"path": str(index), "found": found, "supported": "0.3"},
+        )
 
 
 def okf_structure(root):

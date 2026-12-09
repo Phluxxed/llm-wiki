@@ -12,4 +12,6 @@
 | WP8 | Temporal revision records | These model claim history rather than a separate store | Optional bitemporal store. Omitted because no target feature consumes it |
 | WP9 | Runtime adapter migration with receipts and rollback | The migration only handles runtime config and scripts | Corpus inventory, record migration, rehearsal, verifiable backups and deployment |
 
-Package order follows dependencies. Package the maintenance commands first. Recall evaluation can use the compiler independently. Record schemas precede stamping, migration and writes. Write access depends on the common pipeline. Ontology reads can precede writes, and the relation renderer needs the canonical read model. Activate the global version gate only after the registered corpus has migrated.
+Package order follows dependencies. Package the maintenance commands first. Recall evaluation can use the compiler independently. Record schemas precede stamping, migration and writes. Write access depends on the common pipeline. Ontology reads can precede writes, and the relation renderer needs the canonical read model. The 0.3-only rollout supersedes the spec’s 0.2 runtime support. Keep legacy parsing within the
+migration workflow. Deploy the branch against an existing wiki after its
+OKF 0.3 migration verifies.

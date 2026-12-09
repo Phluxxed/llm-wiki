@@ -14,7 +14,7 @@ import yaml
 from .contracts import ContractError
 from .documents import SYSTEM_EXCLUDE_DIRS, SYSTEM_EXCLUDE_FILES, parse_frontmatter
 from .okf import _ACTOR
-from .records import version
+from .records import require_version
 from .schema import schemas
 
 
@@ -97,11 +97,10 @@ def set_fields(text, changes):
 
 def stamp(root, actor):
     root = Path(root).resolve()
+    require_version(root)
     if not _ACTOR.fullmatch(actor):
         raise ContractError("INVALID_INPUT", "Invalid actor")
     result = dict(ran=False, reason="", stamped=[], skipped=[])
-    if version(root) < (0, 2):
-        return {**result, "reason": "unsupported OKF version"}
     def git(*args):
         return subprocess.run(["git", *args], cwd=root, capture_output=True)
     if git("rev-parse", "--is-inside-work-tree").returncode:

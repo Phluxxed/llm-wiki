@@ -42,22 +42,45 @@ usage_window: {from: 2026-09-01T00:00:00Z, to: 2026-10-01T00:00:00Z}
         self.assertEqual(metadata["freshness"], "unknown")
         self.assertEqual(metadata["status"], "stable")
 
-    def test_invalid_optional_shapes_remain_readable_and_never_earn_trust(self):
+    def test_invalid_unrelated_metadata_does_not_erase_valid_verification(self):
         for invalid in (
-            {"generated": []}, {"generated": {"at": "2026-10-01T00:00:00Z"}},
-            {"verified": "human:vik"}, {"verified": [{"by": "human:vik"}]},
             {"status": {}}, {"status": ["stable"]}, {"sources": "spec"},
             {"sources": [{"resource": "https://example.com", "usage_count": float("nan")}]},
             {"stale_after": "2026-02-30"}, {"stale_after": "2026-10-03T00:00:00"},
             {"usage_window": {"from": "bad", "to": "bad"}},
         ):
             with self.subTest(invalid=invalid):
-                frontmatter = {"verified": {"by": "human:vik", "at": "2026-10-02T00:00:00Z"}, **invalid}
-                metadata = interpret_metadata(frontmatter, as_of="2026-10-03T00:00:00Z")
+                metadata = interpret_metadata({
+                    "verified": {"by": "human:vik", "at": "2026-10-02T00:00:00Z"}, **invalid,
+                }, as_of="2026-10-03T00:00:00Z")
                 self.assertTrue(metadata["errors"])
-                self.assertEqual(metadata["trust"], "unverified")
+                self.assertEqual(metadata["trust"], "human-reviewed")
                 self.assertIn("okf_metadata_invalid", metadata["flags"])
                 json.dumps(metadata, allow_nan=False)
+
+    def test_invalid_generation_or_verification_cannot_earn_current_trust(self):
+        for invalid in (
+            {"generated": []}, {"generated": {"at": "2026-10-01T00:00:00Z"}},
+            {"generated": {"by": "writer/v2", "at": "bad"}},
+            {"generated": {"by": "writer/v2"}},
+            {"verified": "human:vik"}, {"verified": [{"by": "human:vik"}]},
+            {"verified": [{"by": "human:vik", "at": "bad"}]},
+        ):
+            with self.subTest(invalid=invalid):
+                metadata = interpret_metadata({
+                    "verified": {"by": "human:vik", "at": "2026-10-02T00:00:00Z"}, **invalid,
+                }, as_of="2026-10-03T00:00:00Z")
+                self.assertEqual(metadata["trust"], "unverified")
+                self.assertIn("verification_missing", metadata["flags"])
+
+    def test_malformed_nonempty_expiry_is_stale_without_erasing_trust(self):
+        metadata = interpret_metadata({
+            "stale_after": "tomorrow",
+            "verified": {"by": "human:vik", "at": "2026-10-02T00:00:00Z"},
+        }, as_of="2026-10-03T00:00:00Z")
+        self.assertEqual(metadata["freshness"], "stale")
+        self.assertEqual(metadata["trust"], "human-reviewed")
+        self.assertIn("okf_stale", metadata["flags"])
 
     def test_reverification_and_known_time_control_current_content_trust(self):
         frontmatter = {

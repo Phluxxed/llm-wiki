@@ -31,15 +31,10 @@ llm-wiki migrate inspect --wiki <target>
 llm-wiki migrate dry-run --wiki <target>
 ```
 
-These are read-only. Show the relevant findings and plan; do not apply it as
-part of scaffolding. The actual apply, verify and receipt-based rollback flow
-lives in [Migration and rollback](docs/context-compiler.md#migration-and-rollback).
-Apply needs explicit user consent and the exact dry-run hash; rollback needs the
-receipt ID. Runtime migration changes only `.llm-wiki.toml` and the query/graph
-adapters. Page metadata, source backfills, manual changes and legacy render
-conversion require separately authorized work under the target manual; they
-are not capabilities of that migration command. If the runtime is unavailable,
-report the missing route instead of copying scripts or editing content.
+Report the diagnosis and the OKF 0.3 plan. Resolve its blockers before apply.
+For an authorized migration, follow [Migration and rollback](docs/context-compiler.md#migration-and-rollback)
+with the exact plan hash and keep the receipt. If the runtime is unavailable,
+report which command is missing.
 
 ## 2. Establish purpose and page types
 

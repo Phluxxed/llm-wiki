@@ -7,6 +7,8 @@ import subprocess
 from typing import Any
 
 from .config import CURRENT_RUNTIME_CONTRACT, CURRENT_SCHEMA_VERSION, DEFAULT_PROVIDERS, inspect_wiki_config
+from .contracts import ContractError
+from .records import require_version
 from .script_drift import inspect_scripts
 
 
@@ -33,7 +35,12 @@ def inspect_runtime(wiki_root: str | Path) -> dict[str, Any]:
         compatibility_status = "incompatible"
         blockers.append("adapter_runtime")
     else:
-        compatibility_status = "compatible"
+        try:
+            require_version(root)
+        except ContractError:
+            compatibility_status = "migration_available"
+        else:
+            compatibility_status = "compatible"
 
     config_payload: dict[str, Any] = {"status": config.status}
     if config.config is not None:

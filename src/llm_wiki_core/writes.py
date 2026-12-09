@@ -131,9 +131,20 @@ class WriteScope:
         from .ledger import live_grant, read
         ledger = read(self.root)
         project_page = self.project.page
+
+        def may_edit(page):
+            rule, owners = self.decision(page)
+            if rule == "own_project":
+                return True
+            return (
+                rule in {"other_project", "no_project"}
+                and ledger["status"] != "broken"
+                and live_grant(ledger, self.writer, page, owners) is not None
+            )
+
         return dict(kind="write_scope", writes_enabled=self.enabled, writer=self.writer, project=self.project.to_dict(),
                     project_page=project_page, project_page_sections=headings(self.pages[project_page].body) if project_page else [],
-                    may_edit=sorted(p for p in self.pages if ledger["status"] != "broken" and (self.decision(p)[0] == "own_project" or live_grant(ledger, self.writer, p, self.decision(p)[1]))),
+                    may_edit=sorted(page for page in self.pages if may_edit(page)),
                     shared_dirs=sorted(set(self.types.values()) - {"projects"} | {"review-feed", "hygiene-log"}),
                     may_create=sorted(t for t in self.types if self.enabled and (t != "project" or not self.project.project_id)),
                     page_types=self.types, unplaced_types=self.unplaced)

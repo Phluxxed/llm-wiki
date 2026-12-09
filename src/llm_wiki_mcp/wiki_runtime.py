@@ -10,7 +10,8 @@ from llm_wiki_core.config import ContentConfig, inspect_wiki_config
 from llm_wiki_core.compiler import compile_context as compile_wiki_context
 from llm_wiki_core.contracts import CompileRequest, ContractError
 from llm_wiki_core.legacy import LegacyRuntime
-from llm_wiki_core.okf import has_metadata, interpret_metadata, read_fields
+from llm_wiki_core.okf import has_metadata, interpret_metadata, local_source_refs, read_fields
+from llm_wiki_core.records import require_version
 from llm_wiki_core.maintenance import (
     MAINTENANCE_CANDIDATE_KINDS,
     build_candidate_proposal,
@@ -81,7 +82,7 @@ _TEMPORAL_PROPOSAL_FIELDS = frozenset(
 
 
 def agent_manual(alias: str, include_conventions: bool = True, max_chars: int = MAX_MANUAL_CHARS) -> dict[str, Any]:
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     wiki_root = Path(record["path"]).expanduser().resolve()
     limit = _bounded_int(max_chars, default=MAX_MANUAL_CHARS, upper=MAX_MANUAL_CHARS)
     manual = _read_control_file(wiki_root, "wiki-agent.md", max_chars=limit, required=True)
@@ -180,7 +181,7 @@ def compiled_context(
     transition_to: str | None = None,
     workspace_identity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     budget: dict[str, Any] = {
         "target_bytes": target_bytes,
         "max_bytes": max_bytes,
@@ -237,7 +238,7 @@ def graph_health(alias: str) -> dict[str, Any]:
 
 
 def maintenance_candidates(alias: str, *, stale_after_days: int = 180) -> dict[str, Any]:
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     threshold = _bounded_int(stale_after_days, default=180, upper=3650)
     return build_maintenance_packet(
         record["path"],
@@ -255,7 +256,7 @@ def maintenance_candidate_proposal(
     pages: list[str],
     evidence: list[dict[str, str]],
 ) -> dict[str, Any]:
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     try:
         return build_candidate_proposal(
             alias=record["alias"],
@@ -286,7 +287,7 @@ def wiki_build_maintenance(
 ) -> dict[str, Any]:
     """Build one read-only unified maintenance proposal."""
 
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     try:
         if unexpected:
             raise ValueError(
@@ -367,7 +368,7 @@ def temporal_candidate_proposal(
 ) -> dict[str, Any]:
     """Build one Codex-supplied, candidate-only temporal proposal."""
 
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     runtime = _legacy_runtime(alias)
     try:
         source = _exact_mapping(source, _TEMPORAL_SOURCE_FIELDS, "source")
@@ -444,7 +445,7 @@ def wiki_reconcile_temporal_candidates(
 ) -> dict[str, Any]:
     """Reconcile exact, read-only temporal candidate proposals for one wiki."""
 
-    get_wiki(alias)
+    _wiki_record(alias)
     try:
         if not isinstance(proposals, Sequence) or isinstance(proposals, (str, bytes)):
             raise ValueError("proposals must be an array")
@@ -534,11 +535,19 @@ def get_source_excerpt(
 
     if page:
         resolved = _page_or_error(page, runtime)
-        source = str(runtime.pages[resolved].frontmatter.get("source") or "")
+        sources = local_source_refs(
+            runtime.pages[resolved].frontmatter,
+            source_directory=runtime.content.source_directory,
+            page_path=resolved,
+            wiki_root=runtime.root,
+            include_legacy=False,
+            include_invalid=True,
+        )
+        source = sources[0] if sources else ""
         if not source:
             raise WikiMcpError(
                 "SOURCE_NOT_FOUND",
-                "Page has no source frontmatter",
+                "Page has no local sources",
                 {"page": resolved},
             )
 
@@ -576,7 +585,7 @@ def get_source_excerpt(
 
 
 def _legacy_runtime(alias: str) -> LegacyRuntime:
-    record = get_wiki(alias)
+    record = _wiki_record(alias)
     wiki_root = Path(record["path"]).expanduser().resolve()
     inspection = inspect_wiki_config(wiki_root)
     if inspection.config is not None:
@@ -591,6 +600,15 @@ def _legacy_runtime(alias: str) -> LegacyRuntime:
             inspection.error.details,
         )
     return LegacyRuntime(wiki_root, content=content)
+
+
+def _wiki_record(alias: str) -> dict[str, Any]:
+    record = get_wiki(alias)
+    try:
+        require_version(record["path"])
+    except ContractError as error:
+        raise WikiMcpError(error.code, error.message, error.details) from error
+    return record
 
 
 def _read_control_file(wiki_root: Path, filename: str, max_chars: int, required: bool) -> dict[str, Any] | None:

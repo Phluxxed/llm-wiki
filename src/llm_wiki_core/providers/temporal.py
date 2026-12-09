@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Iterable
 
+from .. import fields
 from ..contracts import Diagnostic
 from ..state import normalize_knowledge_state
 from ..temporal import EntityRef, TemporalContractError
@@ -15,7 +16,7 @@ from ..temporal_persistence import (
     render_temporal_revision,
 )
 from .base import CandidateEvidence, ProviderContext, ProviderResult
-from .utils import matched_question_terms, page_matches_question, question_terms
+from .utils import matched_question_terms, page_matches_question, page_source, question_terms
 
 
 TEMPORAL_DIAGNOSTIC_RECOVERY = {
@@ -67,7 +68,7 @@ class TemporalProvider:
         notices: dict[str, set[str]] = {code: set() for code in TEMPORAL_DIAGNOSTIC_RECOVERY}
         temporal: list[CandidateEvidence] = []
         for path, page in context.pages.items():
-            if "temporal_claim_revisions" not in page.frontmatter:
+            if fields.TEMPORAL_CLAIM_REVISIONS not in page.frontmatter:
                 continue
             page_relevant = path in context.resolved_seeds or page_matches_question(page, context.request.question, terms)
             try:
@@ -117,7 +118,7 @@ class TemporalProvider:
                 temporal.append(CandidateEvidence(
                     id=f"temporal:{path}#{revision.revision_id}", provider=self.name,
                     route=f"temporal_{query.view}", page=path,
-                    source=str(page.frontmatter.get("source") or "") or None,
+                    source=page_source(page),
                     locator={
                         "kind": "temporal_claim", "claim_key": revision.claim_key,
                         "revision_ids": [revision.revision_id],
@@ -174,7 +175,7 @@ class TemporalProvider:
                 continue
             state = (
                 item.authored_state if item.locator.get("spans") or item.page not in context.pages
-                else normalize_knowledge_state(context.pages[item.page].frontmatter).normalized
+                else normalize_knowledge_state(context.pages[item.page].frontmatter, field_name=context.config.state.field).normalized
             )
             governed = bool(paths & history_pages)
             if governed:

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .. import fields
 from ..documents import WikiPage
 from ..state import normalize_knowledge_state
 from .temporal import TemporalProvider, _entity_meaning
 from .base import CandidateEvidence, ProviderContext
-from .utils import matched_question_terms, question_terms, text_terms, title_matches_question
+from .utils import matched_question_terms, page_source, question_terms, text_terms, title_matches_question
 
 
 MAX_CANDIDATE_CHARS = 4_000
@@ -34,6 +35,7 @@ class SeedProvider:
                 content=context.pages[path].body,
                 shapes=context.shapes,
                 signals=("exact_seed",),
+                state_field=context.config.state.field,
             )
             for path in context.resolved_seeds
         ]
@@ -71,6 +73,7 @@ class FrontmatterProvider:
                     content=page.body,
                     shapes=context.shapes,
                     signals=signals,
+                    state_field=context.config.state.field,
                 )
             )
         return candidates
@@ -99,6 +102,7 @@ class TextProvider:
                     content=section.content,
                     shapes=context.shapes,
                     signals=tuple(f"term:{term}" for term in matched),
+                    state_field=context.config.state.field,
                 )
                 ranked.append((-len(matched), path, section.start_line, candidate))
         ranked.sort(key=lambda item: item[:3])
@@ -118,8 +122,9 @@ def _candidate(
     content: str,
     shapes: tuple[str, ...],
     signals: tuple[str, ...],
+    state_field: str = fields.KNOWLEDGE_STATE,
 ) -> CandidateEvidence:
-    state = normalize_knowledge_state(page.frontmatter)
+    state = normalize_knowledge_state(page.frontmatter, field_name=state_field)
     authority = _authority_signals(page, state.normalized)
     bounded, truncated = bounded_content(content)
     section = locator.get("section") or "body"
@@ -128,14 +133,14 @@ def _candidate(
         provider=provider,
         route=route,
         page=page.path,
-        source=str(page.frontmatter.get("source") or "") or None,
+        source=page_source(page),
         locator=locator,
         content=bounded,
         roles=_roles(shapes, state.normalized, authority),
         selection_signals=signals,
         authored_state=state.normalized,
         derived_flags=state.derived_flags
-        + (("legacy_temporal_unspecified",) if "temporal_claim_revisions" not in page.frontmatter else ()),
+        + (("legacy_temporal_unspecified",) if fields.TEMPORAL_CLAIM_REVISIONS not in page.frontmatter else ()),
         authority_signals=authority,
         truncated=truncated,
     )
@@ -163,7 +168,7 @@ def _roles(shapes: tuple[str, ...], state: str, authority: tuple[str, ...]) -> t
 
 def _authority_signals(page: WikiPage, state: str) -> tuple[str, ...]:
     signals: list[str] = []
-    if page.frontmatter.get("source"):
+    if page_source(page):
         signals.append("source_reference")
     if page.type.lower() in {"adr", "decision", "policy"}:
         signals.append("curated_type")

@@ -9,13 +9,19 @@ from pathlib import Path
 from typing import Any
 
 from .config import ContentConfig, inspect_wiki_config
+from .contracts import ContractError
 from .legacy import LegacyRuntime
+from .records import require_version
 
 
 def main(argv: list[str] | None = None, *, wiki_root: str | Path) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     root = Path(wiki_root).expanduser().resolve()
+    try:
+        require_version(root)
+    except ContractError as error:
+        parser.exit(2, f"{error.code}: {error.message}\n")
     inspection = inspect_wiki_config(root)
     if inspection.config is not None:
         content = inspection.config.content

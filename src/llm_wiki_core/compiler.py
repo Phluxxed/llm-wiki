@@ -40,6 +40,7 @@ from .providers.base import CandidateEvidence
 from .providers.local import TemporalProvider, _candidate, _whole_body
 from .providers.utils import page_matches_question, question_terms
 from .query_shape import classify_question, required_roles
+from .records import require_version
 from .selection import (
     DeliveryCostContext,
     coverage,
@@ -62,6 +63,7 @@ def compile_context(
             "Wiki root does not exist or is not a directory",
             {"path": str(root)},
         )
+    require_version(root)
     config = _effective_config(root)
     loaded_pages = collect_pages(root, content=config.content)
     resolved_seeds = _resolve_seeds(request.seeds, loaded_pages)

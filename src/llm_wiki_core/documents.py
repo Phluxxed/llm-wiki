@@ -131,9 +131,14 @@ def safe_source_path(
     *,
     source_directory: str = "sources",
 ) -> Path | None:
-    root = Path(wiki_root).expanduser().resolve()
-    source_root = (root / source_directory).resolve()
-    candidate = (root / str(source)).resolve()
+    try:
+        root = Path(wiki_root).expanduser().resolve()
+        source_root = (root / source_directory).resolve()
+        candidate = (root / str(source)).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if not source_root.is_relative_to(root):
+        return None
     if candidate == source_root or not candidate.is_relative_to(source_root):
         return None
     return candidate

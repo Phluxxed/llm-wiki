@@ -175,6 +175,8 @@ def _export_okf(wiki_root: str | Path, output: str | Path) -> dict[str, Any]:
     destination = requested.resolve()
     if not root.is_dir():
         raise ExportError("WIKI_NOT_FOUND", "Wiki root is not a directory", {"wiki_root": str(root)})
+    from .records import require_version
+    require_version(root)
     if destination.is_relative_to(root) or root.is_relative_to(destination):
         raise ExportError("OVERLAPPING_PATHS", "Export destination must not overlap the working wiki")
     if not destination.parent.is_dir():
@@ -332,7 +334,7 @@ def _export_okf(wiki_root: str | Path, output: str | Path) -> dict[str, Any]:
     # Temporal records remain untouched; ensure their explicitly stored evidence
     # references are accounted for even when absent from source/evidence fields.
     for relative, page in sorted(pages.items()):
-        revisions = page.frontmatter.get("temporal_claim_revisions", [])
+        revisions = page.frontmatter.get("x-llmwiki-temporal_claim_revisions", [])
         if isinstance(revisions, list):
             for revision in revisions:
                 if isinstance(revision, dict):
@@ -368,12 +370,12 @@ def _export_okf(wiki_root: str | Path, output: str | Path) -> dict[str, Any]:
                 "---\n# Original artifact\n\n[Read the unchanged original](</" + quote(payload, safe="/-._~") +
                 ">). Its embedded links are historical text and have not been rewritten.\n").encode("utf-8")
             emitted_links.add(payload)
-    index = '---\nokf_version: "0.2"\n---\n# Concepts\n\n'
+    index = '---\nokf_version: "0.3"\n---\n# Concepts\n\n'
     for path in sorted(exports):
         if path.endswith(".md") and Path(path).name not in _RESERVED:
             index += "* [" + path.replace("[", "\\[").replace("]", "\\]") + "](</" + quote(path, safe="/-._~") + ">)\n"
     exports["index.md"] = index.encode("utf-8")
-    exports["log.md"] = ("# Export Log\n\n## " + now[:10] + "\n\n* Exported an OKF 0.2 exchange projection; original content dates are retained.\n").encode("utf-8")
+    exports["log.md"] = ("# Export Log\n\n## " + now[:10] + "\n\n* **Export**: Created an OKF 0.3 exchange projection. Original content dates are retained.\n").encode("utf-8")
     for path, data in exports.items():
         if path.endswith(".md") and Path(path).name not in _RESERVED:
             _frontmatter(data.decode("utf-8"), path)
@@ -381,7 +383,7 @@ def _export_okf(wiki_root: str | Path, output: str | Path) -> dict[str, Any]:
     if missing:
         raise ExportError("INVALID_EXPORT", "Generated references do not resolve", {"paths": missing})
     report: dict[str, Any] = {
-        "okf_version": "0.2", "output": str(destination), "conformant": True,
+        "okf_version": "0.3", "output": str(destination), "conformant": True,
         "self_contained": not diagnostics,
         "counts": {"concepts": len(pages), "attachments": len(artifacts), "markdown_files": sum(path.endswith(".md") for path in exports)},
         "diagnostics": sorted(diagnostics, key=lambda entry: (entry["page"], entry["reference"], entry["reason"])),

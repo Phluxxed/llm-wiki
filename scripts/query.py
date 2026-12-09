@@ -757,4 +757,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        from llm_wiki_core.legacy_cli import main as runtime_main
+    except ImportError as exc:
+        raise SystemExit("install or upgrade llm-wiki to use this wiki adapter") from exc
+    raise SystemExit(runtime_main(wiki_root=WIKI_ROOT))

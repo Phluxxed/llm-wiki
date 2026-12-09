@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from . import fields
+
 try:
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - exercised on Python 3.10
@@ -52,7 +54,7 @@ class CompilerConfig:
 
 @dataclass(frozen=True)
 class StateConfig:
-    field: str = "knowledge_state"
+    field: str = fields.KNOWLEDGE_STATE
     default: str = "unspecified"
 
 
@@ -215,7 +217,7 @@ def _compiler_config(raw: Mapping[str, Any]) -> CompilerConfig:
 
 
 def _state_config(raw: Mapping[str, Any]) -> StateConfig:
-    field_name = _optional_string(raw, "field", "knowledge_state", prefix="state")
+    field_name = _optional_string(raw, "field", fields.KNOWLEDGE_STATE, prefix="state")
     default = _optional_string(raw, "default", "unspecified", prefix="state")
     if default not in KNOWN_STATES:
         raise _InvalidConfig("Unknown default knowledge state", key="state.default", value=default)

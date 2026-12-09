@@ -15,7 +15,7 @@ from llm_wiki_core.compiler import compile_context
 from llm_wiki_core.contracts import CompileRequest, ContractError
 from llm_wiki_core.providers.base import CandidateEvidence
 from llm_wiki_core.selection import select_candidates
-from tests.wiki_fixture import base_fm, write_md
+from tests.wiki_fixture import base_fm, declare_okf, write_md
 
 
 class _NoisyProvider:
@@ -97,7 +97,7 @@ class _ContentProvider:
 class ProgressiveSelectionTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = declare_okf(Path(self._tmp.name))
         (self.root / "sources").mkdir()
         (self.root / "sources" / "runtime.md").write_text(
             "The canonical source says llm-wiki owns traversal behavior and propagation.",
@@ -345,7 +345,7 @@ class ProgressiveSelectionTest(unittest.TestCase):
                 }
             )
             response = compile_context(
-                Path(tmpdir),
+                declare_okf(Path(tmpdir)),
                 request,
                 extra_providers=(_AtomicProvider(),),
             ).to_dict()
@@ -471,7 +471,7 @@ class ProgressiveSelectionTest(unittest.TestCase):
 
     def test_content_budget_accepts_exact_utf8_boundary_without_truncation(self):
         isolated_root = self.root / "content-budget"
-        isolated_root.mkdir()
+        declare_okf(isolated_root)
         content = "é" * 2048
         request = CompileRequest.from_mapping(
             {
@@ -501,7 +501,7 @@ class ProgressiveSelectionTest(unittest.TestCase):
 
     def test_content_budget_deterministically_truncates_non_atomic_evidence(self):
         isolated_root = self.root / "content-truncation"
-        isolated_root.mkdir()
+        declare_okf(isolated_root)
         request = CompileRequest.from_mapping(
             {
                 "alias": "test",
@@ -536,7 +536,7 @@ class ProgressiveSelectionTest(unittest.TestCase):
 
     def test_content_budget_omits_atomic_evidence_that_cannot_fit(self):
         isolated_root = self.root / "atomic-content-budget"
-        isolated_root.mkdir()
+        declare_okf(isolated_root)
         request = CompileRequest.from_mapping(
             {
                 "alias": "test",

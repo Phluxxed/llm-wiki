@@ -31,7 +31,8 @@ import json
 import re
 import sys
 
-from llm_wiki_core.records import lint_records, okf_structure, version
+from llm_wiki_core.contracts import ContractError
+from llm_wiki_core.records import lint_records, okf_structure, require_version, version
 from llm_wiki_core.okf import validate_metadata, local_source_refs
 from pathlib import Path
 
@@ -762,10 +763,10 @@ def print_report(issues: list[dict]) -> None:
 # ── main ──────────────────────────────────────────────────────────────────────
 
 def inspect(root):
+    require_version(root)
     pages = collect_pages(root)
     issues = run_checks(pages, collect_source_files(root), parse_index_entries(root), collect_all_md_paths(root), root)
-    if version(root) >= (0, 2):
-        issues.extend(lint_records(root, pages))
+    issues.extend(lint_records(root, pages))
     from llm_wiki_core.ontology import Ontology
     issues.extend(Ontology(root, growth=True).issues)
     return pages, issues + check_okf_conformance(root)
@@ -775,7 +776,11 @@ def main(argv=None, wiki_root=None):
     parser = argparse.ArgumentParser(description="Structural lint for wiki pages")
     parser.add_argument("--json", action="store_true", help="Output issues as JSON array")
     args = parser.parse_args(argv)
-    _, issues = inspect(Path(wiki_root) if wiki_root is not None else WIKI_ROOT)
+    try:
+        _, issues = inspect(Path(wiki_root) if wiki_root is not None else WIKI_ROOT)
+    except ContractError as error:
+        print(f"{error.code}: {error.message}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(issues, indent=2, ensure_ascii=False))
     else:
